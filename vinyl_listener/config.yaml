@@ -20,7 +20,7 @@ options:
   acr_access_key: ""
   acr_access_secret: ""
   max_retries: 3
-  turntable_entity: "switch.turntable"
+  turntable_entity: "input_boolean.turntable_on"
   silence_gap_seconds: 2.0
   sample_delay_seconds: 5
   speed_correction: 1.0
