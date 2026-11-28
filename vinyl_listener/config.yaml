@@ -1,5 +1,5 @@
 name: "Vinyl Listener"
-version: "1.5.1"
+version: "1.6.0"
 slug: "vinyl_listener"
 description: "Captures audio and publishes Shazam/ACRCloud metadata to MQTT."
 arch:
@@ -15,6 +15,8 @@ options:
   mqtt_host: ""
   mqtt_user: ""
   mqtt_password: ""
+  audio_source_mode: "network_stream"
+  stream_url: "http://192.168.4.33:8001/listen"
   acr_access_key: ""
   acr_access_secret: ""
   max_retries: 3
@@ -38,6 +40,8 @@ schema:
   mqtt_host: str
   mqtt_user: str
   mqtt_password: password
+  audio_source_mode: list(local_audio|network_stream)
+  stream_url: str
   acr_access_key: str?
   acr_access_secret: str?
   max_retries: int(1,10)

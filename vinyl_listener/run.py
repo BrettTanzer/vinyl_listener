@@ -9,6 +9,8 @@ import hashlib
 import base64
 import requests
 import signal
+import threading
+import wave
 import paho.mqtt.client as mqtt
 import asyncio
 from shazamio import Shazam
@@ -23,6 +25,8 @@ MQTT_HOST = config.get('mqtt_host')
 MQTT_PORT = 1883
 MQTT_USER = config.get('mqtt_user')
 MQTT_PASSWORD = config.get('mqtt_password')
+AUDIO_SOURCE_MODE = config.get('audio_source_mode', 'network_stream')
+STREAM_URL = config.get('stream_url', 'http://192.168.4.33:8001/listen')
 
 ACR_KEY = config.get('acr_access_key')
 ACR_SECRET = config.get('acr_access_secret')
@@ -48,26 +52,245 @@ AUDD_TOKEN = config.get('audd_api_token', '')
 
 # Initialize global threshold
 global_volume_threshold = MANUAL_THRESHOLD
+manual_calibration_requested = threading.Event()
+
+class AudioSourceUnavailable(Exception):
+    pass
+
+
+class NetworkAudioSource:
+    SAMPLE_RATE = 44100
+    CHANNELS = 2
+    SAMPLE_WIDTH = 2
+    FRAME_WIDTH = CHANNELS * SAMPLE_WIDTH
+    BUFFER_SECONDS = 60
+    READ_TIMEOUT = 5
+
+    def __init__(self, url):
+        if not url:
+            raise ValueError("stream_url must not be empty in network_stream mode")
+
+        self.url = url
+        self._buffer = bytearray()
+        self._base_frame = 0
+        self._next_frame = 0
+        self._generation = 0
+        self._generation_start_frame = 0
+        self._last_data_time = None
+        self._available = False
+        self._availability_known = False
+        self._condition = threading.Condition()
+        self._stop_event = threading.Event()
+        self._process = None
+        self._reader = threading.Thread(target=self._read_stream, daemon=True)
+        self._reader.start()
+
+    def _set_unavailable(self, reason):
+        with self._condition:
+            if not self._availability_known or self._available:
+                print(f"⚠️ Audio source unavailable: {reason}")
+            self._available = False
+            self._availability_known = True
+            self._condition.notify_all()
+
+    def _read_stream(self):
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_at_eof", "1",
+            "-reconnect_delay_max", "5", "-rw_timeout", "5000000",
+            "-i", self.url, "-f", "s16le", "-acodec", "pcm_s16le",
+            "-ar", str(self.SAMPLE_RATE), "-ac", str(self.CHANNELS), "pipe:1"
+        ]
+
+        while not self._stop_event.is_set():
+            process = None
+            try:
+                process = subprocess.Popen(
+                    command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
+                )
+                self._process = process
+                if self._stop_event.is_set():
+                    process.terminate()
+                with self._condition:
+                    self._generation += 1
+                    self._generation_start_frame = self._next_frame
+
+                pending = b""
+                while not self._stop_event.is_set():
+                    chunk = process.stdout.read(16384)
+                    if not chunk:
+                        break
+
+                    chunk = pending + chunk
+                    usable_length = len(chunk) - (len(chunk) % self.FRAME_WIDTH)
+                    pending = chunk[usable_length:]
+                    if not usable_length:
+                        continue
+
+                    now = time.monotonic()
+                    with self._condition:
+                        if self._last_data_time is not None and now - self._last_data_time > 3:
+                            self._generation += 1
+                            self._generation_start_frame = self._next_frame
+                            self._set_unavailable("stream stopped delivering audio")
+                        was_available = self._available
+                        self._buffer.extend(chunk[:usable_length])
+                        self._next_frame += usable_length // self.FRAME_WIDTH
+
+                        max_bytes = self.BUFFER_SECONDS * self.SAMPLE_RATE * self.FRAME_WIDTH
+                        excess = len(self._buffer) - max_bytes
+                        if excess > 0:
+                            excess -= excess % self.FRAME_WIDTH
+                            del self._buffer[:excess]
+                            self._base_frame += excess // self.FRAME_WIDTH
+
+                        self._last_data_time = now
+                        self._available = True
+                        self._availability_known = True
+                        self._condition.notify_all()
+                    if not was_available:
+                        print(f"✅ Audio source available: {self.url}")
+
+                if not self._stop_event.is_set():
+                    self._set_unavailable("FFmpeg stream ended; reconnecting")
+            except OSError as error:
+                if not self._stop_event.is_set():
+                    self._set_unavailable(f"unable to start FFmpeg: {error}")
+            finally:
+                self._process = None
+                if process is not None:
+                    if process.stdout:
+                        process.stdout.close()
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+
+            if not self._stop_event.is_set():
+                self._stop_event.wait(2)
+
+    def _wait_for_frames(self, start_frame, frame_count, generation, timeout):
+        end_frame = start_frame + frame_count
+        deadline = time.monotonic() + timeout
+
+        with self._condition:
+            while True:
+                if generation != self._generation:
+                    raise AudioSourceUnavailable("stream reconnected during audio read")
+                if start_frame < self._base_frame:
+                    raise AudioSourceUnavailable("audio buffer overrun")
+                if (self._available and self._next_frame >= end_frame
+                        and start_frame >= self._generation_start_frame):
+                    start_byte = (start_frame - self._base_frame) * self.FRAME_WIDTH
+                    end_byte = start_byte + frame_count * self.FRAME_WIDTH
+                    return bytes(self._buffer[start_byte:end_byte])
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._set_unavailable("timed out waiting for live audio")
+                    raise AudioSourceUnavailable("timed out waiting for live audio")
+                self._condition.wait(remaining)
+
+    def read_latest(self, duration):
+        frame_count = int(self.SAMPLE_RATE * duration)
+        deadline = time.monotonic() + self.READ_TIMEOUT
+
+        with self._condition:
+            while True:
+                if self._available and self._last_data_time is not None:
+                    if time.monotonic() - self._last_data_time <= 3:
+                        generation = self._generation
+                        generation_start = self._generation_start_frame
+                        available_frames = self._next_frame - max(
+                            self._base_frame, generation_start
+                        )
+                        if available_frames >= frame_count:
+                            start_frame = self._next_frame - frame_count
+                            break
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._set_unavailable("timed out waiting for live audio")
+                    raise AudioSourceUnavailable("timed out waiting for live audio")
+                self._condition.wait(remaining)
+
+        return self._wait_for_frames(
+            start_frame, frame_count, generation, max(0, deadline - time.monotonic())
+        )
+
+    def read_next(self, duration):
+        frame_count = int(self.SAMPLE_RATE * duration)
+        with self._condition:
+            start_frame = self._next_frame
+            generation = self._generation
+        return self._wait_for_frames(
+            start_frame, frame_count, generation, duration + self.READ_TIMEOUT
+        )
+
+    def write_sample(self, file_path, duration):
+        pcm = self.read_next(duration)
+        with wave.open(file_path, "wb") as sample:
+            sample.setnchannels(self.CHANNELS)
+            sample.setsampwidth(self.SAMPLE_WIDTH)
+            sample.setframerate(self.SAMPLE_RATE)
+            sample.writeframes(pcm)
+
+    def stop(self):
+        self._stop_event.set()
+        process = self._process
+        if process is not None and process.poll() is None:
+            process.terminate()
+        self._reader.join(timeout=2)
+
+
+if AUDIO_SOURCE_MODE not in ("local_audio", "network_stream"):
+    raise ValueError("audio_source_mode must be local_audio or network_stream")
+
+network_audio_source = (
+    NetworkAudioSource(STREAM_URL) if AUDIO_SOURCE_MODE == "network_stream" else None
+)
+
+
+def _peak_volume(data):
+    count = len(data) // 2
+    shorts = struct.unpack(f"{count}h", data[:count * 2])
+    return max(abs(value) for value in shorts) if shorts else 0
+
 
 def get_local_volume():
+    if network_audio_source:
+        try:
+            return _peak_volume(network_audio_source.read_latest(1))
+        except AudioSourceUnavailable:
+            return None
+
     process = subprocess.run([
         "arecord", "-D", "pulse", "-d", "1", "-f", "S16_LE", "-r", "16000", "-t", "raw"
     ], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    
+
     if process.returncode != 0:
         return 0
-        
-    data = process.stdout
-    if not data:
-        return 0
-        
-    count = len(data) // 2
-    shorts = struct.unpack(f"{count}h", data)
-    return max(abs(x) for x in shorts) if shorts else 0
+
+    return _peak_volume(process.stdout)
 
 def calibrate_noise_floor():
     """Samples the lead-in groove right after the needle drops to set the threshold."""
     print("🎧 Needle drop detected. Calibrating noise floor...")
+    if network_audio_source:
+        data = network_audio_source.read_next(1.5)
+        levels = sorted(
+            abs(value) for value in struct.unpack(
+                f"{len(data) // 2}h", data[:len(data) - len(data) % 2]
+            )
+        )
+        floor = levels[int(len(levels) * 0.95)] if levels else 0
+        new_threshold = max(300, int(floor * 2.5))
+        print(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
+        return new_threshold
+
     process = subprocess.run(
         ["arecord", "-D", "pulse", "-d", "1.5", "-f", "S16_LE", "-r", "16000", "-t", "raw"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -82,13 +305,25 @@ def calibrate_noise_floor():
     print(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
     return new_threshold
 
+
+def capture_audio_sample(file_path, duration=12):
+    if network_audio_source:
+        network_audio_source.write_sample(file_path, duration)
+        return True
+
+    process = subprocess.run(
+        ["arecord", "-D", "pulse", "-d", str(duration), "-f", "cd", file_path],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+    )
+    return process.returncode == 0
+
 # 1. DEFINE MQTT MESSAGE CALLBACK FIRST
 def on_message(client, userdata, msg):
     global global_volume_threshold
     
     if msg.topic == "home/vinyl/command/calibrate":
         print("👆 Manual calibration triggered via Home Assistant!")
-        global_volume_threshold = calibrate_noise_floor()
+        manual_calibration_requested.set()
 
 # 2. INITIALIZE CLIENTS
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -184,7 +419,7 @@ def resample_wav(src, dst, factor):
     rate = int(round(44100 * factor))
     process = subprocess.run(
         ["ffmpeg", "-y", "-i", src, "-af", f"asetrate={rate},aresample=44100", dst],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=gsubprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     return process.returncode == 0 and os.path.exists(dst)
 
@@ -371,6 +606,8 @@ def handle_shutdown(signum, frame):
     """Traps SIGTERM/SIGINT signals from the Supervisor for a clean exit."""
     print("\n🛑 SIGTERM received. Shutting down Vinyl Listener gracefully...")
     try:
+        if network_audio_source:
+            network_audio_source.stop()
         client.loop_stop()
         client.disconnect()
     except Exception:
@@ -405,6 +642,14 @@ def main_loop():
 
             last_turntable_state = turntable_on
 
+        if manual_calibration_requested.is_set():
+            try:
+                global_volume_threshold = calibrate_noise_floor()
+            except AudioSourceUnavailable as error:
+                print(f"⚠️ Manual calibration deferred: audio source unavailable ({error})")
+            else:
+                manual_calibration_requested.clear()
+
         if not turntable_on:
             in_track_lock = False
             silence_seconds = 0
@@ -412,11 +657,17 @@ def main_loop():
             continue
             
         volume = get_local_volume()
+        if volume is None:
+            time.sleep(0.1)
+            continue
 
         if calibration_pending:
             if volume >= NEEDLE_DROP_FLOOR:
-                global_volume_threshold = calibrate_noise_floor()
-                calibration_pending = False
+                try:
+                    global_volume_threshold = calibrate_noise_floor()
+                    calibration_pending = False
+                except AudioSourceUnavailable as error:
+                    print(f"⚠️ Automatic calibration deferred: audio source unavailable ({error})")
             time.sleep(0.1)
             continue
         
@@ -443,10 +694,14 @@ def main_loop():
                 
                 print(f"🔊 Capturing fingerprint sample to {sample_file}...")
                 
-                # UPDATED: Capture duration changed from 8 to 12 seconds
-                process = subprocess.run(["arecord", "-D", "pulse", "-d", "12", "-f", "cd", sample_file], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-                
-                if process.returncode != 0:
+                try:
+                    captured = capture_audio_sample(sample_file)
+                except AudioSourceUnavailable as error:
+                    print(f"⚠️ Audio source unavailable; sample capture deferred: {error}")
+                    time.sleep(0.1)
+                    continue
+
+                if not captured:
                     continue
                     
                 recognition_file = sample_file

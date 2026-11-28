@@ -12,6 +12,14 @@
       "name": "MQTT Password",
       "description": "Password used to authenticate with your MQTT broker."
     },
+    "audio_source_mode": {
+      "name": "Audio Source Mode",
+      "description": "Select local_audio to capture through arecord, or network_stream to decode the configured HTTP audio stream."
+    },
+    "stream_url": {
+      "name": "Network Audio Stream URL",
+      "description": "HTTP URL used when Audio Source Mode is network_stream."
+    },
     "acr_access_key": {
       "name": "ACRCloud Access Key",
       "description": "Your optional ACRCloud API project access key."

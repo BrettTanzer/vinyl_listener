@@ -17,7 +17,7 @@ Install the app.
 
 Enter your MQTT details.
 
-Select your audio input device and output device.
+Audio Source Mode defaults to `network_stream`, using `http://192.168.4.33:8001/listen`. Make sure the Vinyl Listener add-on can reach the stream URL. Set `audio_source_mode` to `local_audio` to use the original `arecord` capture mode instead.
 
 Optional - Enter your ACRCloud API keys in the add-on configuration tab. (Identification works for free without them using Shazam).
 
@@ -30,7 +30,7 @@ sensor.vinyl_listener_vinyl_artist
 sensor.vinyl_listener_vinyl_title
 
 
-Recommended hardware to interface is a Behringer UCA222 USB Audio Interface
+For `local_audio` mode, a Behringer UCA222 USB Audio Interface is recommended.
 
 Link : https://www.amazon.co.uk/dp/B0023BYDHK?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1
 
