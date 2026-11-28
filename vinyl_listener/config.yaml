@@ -1,5 +1,5 @@
 name: "Vinyl Listener"
-version: "1.6.0"
+version: "1.6.1"
 slug: "vinyl_listener"
 description: "Captures audio and publishes Shazam/ACRCloud metadata to MQTT."
 arch:
@@ -45,7 +45,7 @@ schema:
   acr_access_key: str?
   acr_access_secret: str?
   max_retries: int(1,10)
-  turntable_entity: match(^switch\..+)
+  turntable_entity: match(^(switch|input_boolean)\..+)
   silence_gap_seconds: float(0.1,30.0)
   sample_delay_seconds: int(0,30)
   speed_correction: float(0.5,1.5)
