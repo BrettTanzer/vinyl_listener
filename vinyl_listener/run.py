@@ -11,6 +11,7 @@ import requests
 import signal
 import threading
 import wave
+import math
 import paho.mqtt.client as mqtt
 import asyncio
 from shazamio import Shazam
@@ -260,21 +261,38 @@ def _peak_volume(data):
     return max(abs(value) for value in shorts) if shorts else 0
 
 
-def get_local_volume():
+def _pcm_level(data):
+    count = len(data) // 2
+    shorts = struct.unpack(f"{count}h", data[:count * 2])
+    if not shorts:
+        return 0, 0.0
+
+    peak = max(abs(value) for value in shorts)
+    rms = math.sqrt(sum(value * value for value in shorts) / count)
+    return peak, rms
+
+
+def get_local_level():
     if network_audio_source:
         try:
-            return _peak_volume(network_audio_source.read_latest(1))
+            data = network_audio_source.read_latest(1)
+            return _pcm_level(data)
         except AudioSourceUnavailable:
-            return None
+            return None, None
 
     process = subprocess.run([
         "arecord", "-D", "pulse", "-d", "1", "-f", "S16_LE", "-r", "16000", "-t", "raw"
     ], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     if process.returncode != 0:
-        return 0
+        return 0, 0.0
 
-    return _peak_volume(process.stdout)
+    return _pcm_level(process.stdout)
+
+
+def get_local_volume():
+    peak, _ = get_local_level()
+    return peak
 
 def calibrate_noise_floor():
     """Samples the lead-in groove right after the needle drops to set the threshold."""
@@ -624,6 +642,9 @@ def main_loop():
     last_turntable_state = None
     failed_attempts = 0
     calibration_pending = False
+    diagnostic_quiet_active = False
+    last_track_diagnostic_time = 0.0
+    last_click_diagnostic_time = 0.0
     
     while True:
         turntable_on = is_turntable_on()
@@ -653,11 +674,13 @@ def main_loop():
         if not turntable_on:
             in_track_lock = False
             silence_seconds = 0
+            diagnostic_quiet_active = False
             time.sleep(5)
             continue
             
-        volume = get_local_volume()
+        volume, rms = get_local_level()
         if volume is None:
+            diagnostic_quiet_active = False
             time.sleep(0.1)
             continue
 
@@ -672,13 +695,50 @@ def main_loop():
             continue
         
         if in_track_lock:
+            now = time.monotonic()
+            peak_quiet = volume < global_volume_threshold
+
+            if DEBUG_MODE and now - last_track_diagnostic_time >= 1.0:
+                print(
+                    f"📊 [AUDIO-LEVEL] peak={volume} rms={rms:.2f} "
+                    f"threshold={global_volume_threshold} peak_quiet={peak_quiet} "
+                    f"quiet_candidate_seconds={silence_seconds:.1f}"
+                )
+                last_track_diagnostic_time = now
+
             if volume < global_volume_threshold:
                 silence_seconds += 0.1
+                if not diagnostic_quiet_active:
+                    diagnostic_quiet_active = True
+                    if DEBUG_MODE:
+                        print(
+                            f"📉 [QUIET-GAP] beginning peak={volume} rms={rms:.2f} "
+                            f"threshold={global_volume_threshold} "
+                            f"quiet_candidate_seconds={silence_seconds:.1f}"
+                        )
                 if silence_seconds >= REQUIRED_SILENCE_SEC:
                     print(f"🎵 Track gap detected ({REQUIRED_SILENCE_SEC}s of silence). Arming for next song.")
+                    if DEBUG_MODE:
+                        print(
+                            f"🔓 [QUIET-GAP] re-armed peak={volume} rms={rms:.2f} "
+                            f"threshold={global_volume_threshold} "
+                            f"quiet_candidate_seconds={silence_seconds:.1f}"
+                        )
                     in_track_lock = False
                     silence_seconds = 0
+                    diagnostic_quiet_active = False
             else:
+                if diagnostic_quiet_active and DEBUG_MODE:
+                    now = time.monotonic()
+                    if now - last_click_diagnostic_time >= 1.0:
+                        print(
+                            f"📈 [QUIET-GAP] peak/click interrupted timer "
+                            f"peak={volume} rms={rms:.2f} "
+                            f"threshold={global_volume_threshold} "
+                            f"quiet_candidate_seconds={silence_seconds:.1f}"
+                        )
+                        last_click_diagnostic_time = now
+                diagnostic_quiet_active = False
                 silence_seconds = 0
         else:
             if volume >= global_volume_threshold:
@@ -728,6 +788,8 @@ def main_loop():
                     
                     in_track_lock = True
                     silence_seconds = 0
+                    diagnostic_quiet_active = False
+                    last_track_diagnostic_time = time.monotonic()
                     failed_attempts = 0
                 else:
                     failed_attempts += 1
@@ -738,6 +800,8 @@ def main_loop():
                         
                         in_track_lock = True
                         silence_seconds = 0
+                        diagnostic_quiet_active = False
+                        last_track_diagnostic_time = time.monotonic()
                         failed_attempts = 0
                     else:
                         print(f"Audio detected but no metadata match found (Attempt {failed_attempts}/{MAX_RETRIES}). Cooling down 15s...")
