@@ -419,7 +419,7 @@ def resample_wav(src, dst, factor):
     rate = int(round(44100 * factor))
     process = subprocess.run(
         ["ffmpeg", "-y", "-i", src, "-af", f"asetrate={rate},aresample=44100", dst],
-        stdout=gsubprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     return process.returncode == 0 and os.path.exists(dst)
 
