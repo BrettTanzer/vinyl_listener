@@ -46,3 +46,23 @@ uncaught Python traceback) is not formatted by the Listener logger.
 With debug mode enabled, successful Shazam results log the first match's raw
 offset when available. It is not yet used to estimate playback position or
 control track detection.
+
+## Optional Vinyl Catalog connection
+
+The debug build can monitor the playback copy selected in the local Home
+Assistant Vinyl Catalog app (`local_vinyl_catalog`). Enable `catalog_enabled`
+and set `catalog_api_key` to the same secret as Catalog's `listener_api_key`.
+Generate a unique secret from at least 32 cryptographically random bytes,
+encoded as URL-safe base64 without padding (letters, digits, `_` and `-`).
+Keep it private and configure it through the two apps' password fields.
+
+This connection uses HTTP on Home Assistant's internal app network: the secret
+limits access to the selection endpoint, but traffic is not encrypted against
+an observer on that network. Do not expose the Catalog port to the LAN. The
+returned record includes copy details as well as track and timing data.
+
+The Listener checks the selection in the background every 15 seconds and logs
+connection, selection, and error state changes. A failure clears the cached
+selection and does not interrupt normal audio recognition. This is diagnostic
+integration only: the selection does not yet influence identification,
+track transitions, or audio playback.

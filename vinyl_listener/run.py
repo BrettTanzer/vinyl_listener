@@ -14,6 +14,7 @@ import wave
 import math
 from timestamp_logging import configure_logging
 from shazam_offset import first_match_offset
+from catalog_selection import CatalogSelectionMonitor
 
 log = configure_logging()
 
@@ -55,6 +56,9 @@ DEBUG_MODE = config.get('debug_mode', False)
 SPEED_CORRECTION = config.get('speed_correction', 1.0)
 SPEED_SEARCH = config.get('speed_search', False)
 AUDD_TOKEN = config.get('audd_api_token', '')
+CATALOG_ENABLED = config.get('catalog_enabled', False)
+CATALOG_API_KEY = config.get('catalog_api_key', '')
+catalog_monitor = None
 
 # Initialize global threshold
 global_volume_threshold = MANUAL_THRESHOLD
@@ -640,6 +644,8 @@ def handle_shutdown(signum, frame):
     """Traps SIGTERM/SIGINT signals from the Supervisor for a clean exit."""
     log("🛑 SIGTERM received. Shutting down Vinyl Listener gracefully...")
     try:
+        if catalog_monitor:
+            catalog_monitor.stop()
         if network_audio_source:
             network_audio_source.stop()
         client.loop_stop()
@@ -831,4 +837,11 @@ def main_loop():
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, handle_shutdown)
     signal.signal(signal.SIGINT, handle_shutdown)
+    if CATALOG_ENABLED:
+        try:
+            catalog_monitor = CatalogSelectionMonitor(CATALOG_API_KEY, log)
+        except ValueError as error:
+            log(f"⚠️ Catalog connection disabled: {error}.")
+        else:
+            catalog_monitor.start()
     main_loop()

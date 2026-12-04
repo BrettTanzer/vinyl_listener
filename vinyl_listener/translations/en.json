@@ -60,6 +60,14 @@
       "name": "Debug Mode (Keep Audio Sample)",
       "description": "When enabled, saves the last recorded audio sample to your Home Assistant /share folder so you can listen to it. When disabled, uses temporary RAM storage and deletes the file immediately."
     },
+    "catalog_enabled": {
+      "name": "Connect to Vinyl Catalog",
+      "description": "Read the selected copy from the local Vinyl Catalog app."
+    },
+    "catalog_api_key": {
+      "name": "Vinyl Catalog Read-Only Key",
+      "description": "The same generated secret configured in Vinyl Catalog; never share it."
+    },
     "lastfm_enabled": {
       "name": "Enable Last.fm Scrobbling",
       "description": "Toggle to automatically push identified tracks to your Last.fm profile history."
