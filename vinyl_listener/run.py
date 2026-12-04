@@ -12,6 +12,10 @@ import signal
 import threading
 import wave
 import math
+from timestamp_logging import configure_logging
+
+log = configure_logging()
+
 import paho.mqtt.client as mqtt
 import asyncio
 from shazamio import Shazam
@@ -89,7 +93,7 @@ class NetworkAudioSource:
     def _set_unavailable(self, reason):
         with self._condition:
             if not self._availability_known or self._available:
-                print(f"⚠️ Audio source unavailable: {reason}")
+                log(f"⚠️ Audio source unavailable: {reason}")
             self._available = False
             self._availability_known = True
             self._condition.notify_all()
@@ -150,7 +154,7 @@ class NetworkAudioSource:
                         self._availability_known = True
                         self._condition.notify_all()
                     if not was_available:
-                        print(f"✅ Audio source available: {self.url}")
+                        log(f"✅ Audio source available: {self.url}")
 
                 if not self._stop_event.is_set():
                     self._set_unavailable("FFmpeg stream ended; reconnecting")
@@ -296,7 +300,7 @@ def get_local_volume():
 
 def calibrate_noise_floor():
     """Samples the lead-in groove right after the needle drops to set the threshold."""
-    print("🎧 Needle drop detected. Calibrating noise floor...")
+    log("🎧 Needle drop detected. Calibrating noise floor...")
     if network_audio_source:
         data = network_audio_source.read_next(1.5)
         levels = sorted(
@@ -306,7 +310,7 @@ def calibrate_noise_floor():
         )
         floor = levels[int(len(levels) * 0.95)] if levels else 0
         new_threshold = max(300, int(floor * 2.5))
-        print(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
+        log(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
         return new_threshold
 
     process = subprocess.run(
@@ -320,7 +324,7 @@ def calibrate_noise_floor():
     levels = sorted(abs(x) for x in shorts)
     floor = levels[int(len(levels) * 0.95)] if levels else 0
     new_threshold = max(300, int(floor * 2.5))
-    print(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
+    log(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
     return new_threshold
 
 
@@ -340,7 +344,7 @@ def on_message(client, userdata, msg):
     global global_volume_threshold
     
     if msg.topic == "home/vinyl/command/calibrate":
-        print("👆 Manual calibration triggered via Home Assistant!")
+        log("👆 Manual calibration triggered via Home Assistant!")
         manual_calibration_requested.set()
 
 # 2. INITIALIZE CLIENTS
@@ -354,7 +358,7 @@ shazam = Shazam()
 
 def setup_mqtt_discovery():
     """Publishes device and sensor configurations to Home Assistant via MQTT Auto-Discovery."""
-    print("Publishing MQTT Auto-Discovery configuration...")
+    log("Publishing MQTT Auto-Discovery configuration...")
     device_info = {
         "identifiers": ["vinyl_listener_addon"],
         "name": "Vinyl Listener",
@@ -416,7 +420,7 @@ def scrobble_track(artist, title):
     password = config.get('lastfm_password')
     
     if not all([LASTFM_KEY, api_secret, username, password]):
-        print("⚠️ Last.fm is enabled, but credentials are missing in the configuration.")
+        log("⚠️ Last.fm is enabled, but credentials are missing in the configuration.")
         return
 
     try:
@@ -427,9 +431,9 @@ def scrobble_track(artist, title):
             password_hash=pylast.md5(password)
         )
         network.scrobble(artist=artist, title=title, timestamp=int(time.time()))
-        print("🎶 Successfully scrobbled to Last.fm!")
+        log("🎶 Successfully scrobbled to Last.fm!")
     except Exception as e:
-        print(f"⚠️ Failed to scrobble to Last.fm: {e}")
+        log(f"⚠️ Failed to scrobble to Last.fm: {e}")
 
 SPEED_SEARCH_RATIOS = [0.985, 0.99, 0.995, 1.005, 1.01, 1.015]
 
@@ -475,35 +479,35 @@ def identify_acrcloud(file_path):
     
     try:
         if DEBUG_MODE:
-            print("🐛 [DEBUG] Querying ACRCloud API...")
+            log("🐛 [DEBUG] Querying ACRCloud API...")
             
         r = requests.post(f"https://{ACR_HOST}{http_uri}", files=files, data=data, timeout=10)
         response_json = r.json()
         
         if DEBUG_MODE:
-            print(f"🐛 [DEBUG] ACRCloud Raw Response: {json.dumps(response_json, indent=2)}")
+            log(f"🐛 [DEBUG] ACRCloud Raw Response: {json.dumps(response_json, indent=2)}")
             
         return response_json
     except Exception as e:
         if DEBUG_MODE:
-            print(f"🐛 [DEBUG] ACRCloud Request Failed: {e}")
+            log(f"🐛 [DEBUG] ACRCloud Request Failed: {e}")
         return None
 
 async def try_shazam(file_path):
     try:
         if DEBUG_MODE:
-            print("🐛 [DEBUG] Querying Shazam API...")
+            log("🐛 [DEBUG] Querying Shazam API...")
 
         out = await shazam.recognize(file_path)
 
         if DEBUG_MODE:
-            print(f"🐛 [DEBUG] Shazam Raw Response: {json.dumps(out, indent=2) if out else 'None'}")
+            log(f"🐛 [DEBUG] Shazam Raw Response: {json.dumps(out, indent=2) if out else 'None'}")
 
         if out and 'track' in out:
             return {'title': out['track']['title'], 'artist': out['track']['subtitle'], 'source': 'Shazam'}
     except Exception as e:
         if DEBUG_MODE:
-            print(f"🐛 [DEBUG] Shazam Request Failed: {e}")
+            log(f"🐛 [DEBUG] Shazam Request Failed: {e}")
     return None
 
 def identify_audd(file_path):
@@ -512,9 +516,9 @@ def identify_audd(file_path):
 
     try:
         if DEBUG_MODE:
-            print("🐛 [DEBUG] Querying AudD API...")
+            log("🐛 [DEBUG] Querying AudD API...")
         else:
-            print("Shazam failed, falling back to AudD...")
+            log("Shazam failed, falling back to AudD...")
 
         with open(file_path, 'rb') as f:
             r = requests.post(
@@ -526,14 +530,14 @@ def identify_audd(file_path):
         data = r.json()
 
         if DEBUG_MODE:
-            print(f"🐛 [DEBUG] AudD Raw Response: {json.dumps(data, indent=2)}")
+            log(f"🐛 [DEBUG] AudD Raw Response: {json.dumps(data, indent=2)}")
 
         if data.get("status") == "success" and data.get("result"):
             res = data["result"]
             return {'title': res.get('title', 'Unknown'), 'artist': res.get('artist', 'Unknown'), 'source': 'AudD'}
     except Exception as e:
         if DEBUG_MODE:
-            print(f"🐛 [DEBUG] AudD Request Failed: {e}")
+            log(f"🐛 [DEBUG] AudD Request Failed: {e}")
     return None
 
 async def identify_hybrid(file_path):
@@ -542,12 +546,12 @@ async def identify_hybrid(file_path):
         return result
 
     if SPEED_SEARCH:
-        print("🔍 Speed search: trying pitch-shifted variants via Shazam...")
+        log("🔍 Speed search: trying pitch-shifted variants via Shazam...")
         variants = make_speed_variants(file_path)
         for variant in variants:
             result = await try_shazam(variant)
             if result:
-                print(f"🎯 Speed search matched at {os.path.basename(variant)}")
+                log(f"🎯 Speed search matched at {os.path.basename(variant)}")
                 cleanup_files(variants)
                 return result
         cleanup_files(variants)
@@ -558,9 +562,9 @@ async def identify_hybrid(file_path):
 
     if ACR_KEY and ACR_SECRET:
         if DEBUG_MODE:
-            print("🐛 [DEBUG] AudD did not match. Falling back to ACRCloud...")
+            log("🐛 [DEBUG] AudD did not match. Falling back to ACRCloud...")
         else:
-            print("AudD failed, falling back to ACRCloud...")
+            log("AudD failed, falling back to ACRCloud...")
 
         out = identify_acrcloud(file_path)
         if out and out.get('status', {}).get('msg') == 'Success':
@@ -588,9 +592,9 @@ def get_album_art(artist, title):
     if LASTFM_KEY:
         try:
             if DEBUG_MODE:
-                print("🐛 [DEBUG] iTunes matched nothing. Searching Last.fm API for artwork...")
+                log("🐛 [DEBUG] iTunes matched nothing. Searching Last.fm API for artwork...")
             else:
-                print("🔍 iTunes matched nothing. Searching Last.fm API for artwork...")
+                log("🔍 iTunes matched nothing. Searching Last.fm API for artwork...")
                 
             url = "http://ws.audioscrobbler.com/2.0/"
             params = {
@@ -609,20 +613,20 @@ def get_album_art(artist, title):
                 if images:
                     for img in reversed(images):
                         if img.get('#text'):
-                            print("🎨 Successfully retrieved artwork via Last.fm API.")
+                            log("🎨 Successfully retrieved artwork via Last.fm API.")
                             return img.get('#text')
         except Exception as e:
             if DEBUG_MODE:
-                print(f"🐛 [DEBUG] Last.fm artwork fallback failed: {e}")
+                log(f"🐛 [DEBUG] Last.fm artwork fallback failed: {e}")
             else:
-                print(f"⚠️ Last.fm artwork fallback failed: {e}")
+                log(f"⚠️ Last.fm artwork fallback failed: {e}")
             
     return ""
 
 # --- GRACEFUL SHUTDOWN HANDLER ---
 def handle_shutdown(signum, frame):
     """Traps SIGTERM/SIGINT signals from the Supervisor for a clean exit."""
-    print("\n🛑 SIGTERM received. Shutting down Vinyl Listener gracefully...")
+    log("🛑 SIGTERM received. Shutting down Vinyl Listener gracefully...")
     try:
         if network_audio_source:
             network_audio_source.stop()
@@ -634,7 +638,7 @@ def handle_shutdown(signum, frame):
 
 def main_loop():
     global global_volume_threshold
-    print("Vinyl Listener hybrid service started. Listening for turntable...")
+    log("Vinyl Listener hybrid service started. Listening for turntable...")
     
     in_track_lock = False
     silence_seconds = 0
@@ -650,13 +654,13 @@ def main_loop():
         turntable_on = is_turntable_on()
         
         if turntable_on != last_turntable_state:
-            print(f"🎛️ Turntable switch ({TURNTABLE_ENTITY}) monitored state changed to: {'ON' if turntable_on else 'OFF'}")
+            log(f"🎛️ Turntable switch ({TURNTABLE_ENTITY}) monitored state changed to: {'ON' if turntable_on else 'OFF'}")
             
             if turntable_on:
                 calibration_pending = AUTO_CALIBRATE
                 
             if not turntable_on and last_turntable_state is True:
-                print("🛑 Turntable is OFF. Clearing MQTT track data.")
+                log("🛑 Turntable is OFF. Clearing MQTT track data.")
                 clear_payload = {"title": "Idle", "artist": "Turntable", "album_art": IDLE_IMAGE}
                 client.publish("home/vinyl/now_playing", json.dumps(clear_payload), retain=True)
                 failed_attempts = 0
@@ -667,7 +671,7 @@ def main_loop():
             try:
                 global_volume_threshold = calibrate_noise_floor()
             except AudioSourceUnavailable as error:
-                print(f"⚠️ Manual calibration deferred: audio source unavailable ({error})")
+                log(f"⚠️ Manual calibration deferred: audio source unavailable ({error})")
             else:
                 manual_calibration_requested.clear()
 
@@ -690,7 +694,7 @@ def main_loop():
                     global_volume_threshold = calibrate_noise_floor()
                     calibration_pending = False
                 except AudioSourceUnavailable as error:
-                    print(f"⚠️ Automatic calibration deferred: audio source unavailable ({error})")
+                    log(f"⚠️ Automatic calibration deferred: audio source unavailable ({error})")
             time.sleep(0.1)
             continue
         
@@ -699,7 +703,7 @@ def main_loop():
             peak_quiet = volume < global_volume_threshold
 
             if DEBUG_MODE and now - last_track_diagnostic_time >= 1.0:
-                print(
+                log(
                     f"📊 [AUDIO-LEVEL] peak={volume} rms={rms:.2f} "
                     f"threshold={global_volume_threshold} peak_quiet={peak_quiet} "
                     f"quiet_candidate_seconds={silence_seconds:.1f}"
@@ -711,15 +715,15 @@ def main_loop():
                 if not diagnostic_quiet_active:
                     diagnostic_quiet_active = True
                     if DEBUG_MODE:
-                        print(
+                        log(
                             f"📉 [QUIET-GAP] beginning peak={volume} rms={rms:.2f} "
                             f"threshold={global_volume_threshold} "
                             f"quiet_candidate_seconds={silence_seconds:.1f}"
                         )
                 if silence_seconds >= REQUIRED_SILENCE_SEC:
-                    print(f"🎵 Track gap detected ({REQUIRED_SILENCE_SEC}s of silence). Arming for next song.")
+                    log(f"🎵 Track gap detected ({REQUIRED_SILENCE_SEC}s of silence). Arming for next song.")
                     if DEBUG_MODE:
-                        print(
+                        log(
                             f"🔓 [QUIET-GAP] re-armed peak={volume} rms={rms:.2f} "
                             f"threshold={global_volume_threshold} "
                             f"quiet_candidate_seconds={silence_seconds:.1f}"
@@ -731,7 +735,7 @@ def main_loop():
                 if diagnostic_quiet_active and DEBUG_MODE:
                     now = time.monotonic()
                     if now - last_click_diagnostic_time >= 1.0:
-                        print(
+                        log(
                             f"📈 [QUIET-GAP] peak/click interrupted timer "
                             f"peak={volume} rms={rms:.2f} "
                             f"threshold={global_volume_threshold} "
@@ -747,17 +751,17 @@ def main_loop():
                     continue
                     
                 if failed_attempts == 0 and SAMPLE_DELAY > 0:
-                    print(f"⏳ Track start detected. Letting the intro play for {SAMPLE_DELAY}s before sampling...")
+                    log(f"⏳ Track start detected. Letting the intro play for {SAMPLE_DELAY}s before sampling...")
                     time.sleep(SAMPLE_DELAY)
                     
                 sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
                 
-                print(f"🔊 Capturing fingerprint sample to {sample_file}...")
+                log(f"🔊 Capturing fingerprint sample to {sample_file}...")
                 
                 try:
                     captured = capture_audio_sample(sample_file)
                 except AudioSourceUnavailable as error:
-                    print(f"⚠️ Audio source unavailable; sample capture deferred: {error}")
+                    log(f"⚠️ Audio source unavailable; sample capture deferred: {error}")
                     time.sleep(0.1)
                     continue
 
@@ -773,7 +777,7 @@ def main_loop():
                     else:
                         corrected_file = None
                         if DEBUG_MODE:
-                            print("🐛 [DEBUG] Speed correction resample failed; using original capture.")
+                            log("🐛 [DEBUG] Speed correction resample failed; using original capture.")
 
                 result = asyncio.run(identify_hybrid(recognition_file))
                 
@@ -781,7 +785,7 @@ def main_loop():
                     art = get_album_art(result['artist'], result['title'])
                     payload = {"title": result['title'], "artist": result['artist'], "album_art": art}
                     
-                    print(f"🔥 NEW TRACK DETECTED via {result['source']}: {result['artist']} - {result['title']}")
+                    log(f"🔥 NEW TRACK DETECTED via {result['source']}: {result['artist']} - {result['title']}")
                     client.publish("home/vinyl/now_playing", json.dumps(payload), retain=True)
                     
                     scrobble_track(result['artist'], result['title'])
@@ -794,7 +798,7 @@ def main_loop():
                 else:
                     failed_attempts += 1
                     if failed_attempts >= MAX_RETRIES:
-                        print(f"❌ Failed to identify audio {MAX_RETRIES} times. Locking out until next track to save API credits.")
+                        log(f"❌ Failed to identify audio {MAX_RETRIES} times. Locking out until next track to save API credits.")
                         payload = {"title": "Unknown Track", "artist": "Unknown Artist", "album_art": IDLE_IMAGE}
                         client.publish("home/vinyl/now_playing", json.dumps(payload), retain=True)
                         
@@ -804,7 +808,7 @@ def main_loop():
                         last_track_diagnostic_time = time.monotonic()
                         failed_attempts = 0
                     else:
-                        print(f"Audio detected but no metadata match found (Attempt {failed_attempts}/{MAX_RETRIES}). Cooling down 15s...")
+                        log(f"Audio detected but no metadata match found (Attempt {failed_attempts}/{MAX_RETRIES}). Cooling down 15s...")
                         next_retry_time = time.time() + 15
                     
                 if not DEBUG_MODE:

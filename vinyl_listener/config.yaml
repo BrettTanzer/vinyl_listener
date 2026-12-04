@@ -1,5 +1,5 @@
 name: "Vinyl Listener"
-version: "1.6.2"
+version: "1.6.3"
 slug: "vinyl_listener"
 description: "Captures audio and publishes Shazam/ACRCloud metadata to MQTT."
 arch:

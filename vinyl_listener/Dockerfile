@@ -17,7 +17,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the app logic
-COPY run.py ./
+COPY run.py timestamp_logging.py ./
 
 # Run the script
 CMD [ "python", "-u", "./run.py" ]

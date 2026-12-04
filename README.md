@@ -37,3 +37,8 @@ Link : https://www.amazon.co.uk/dp/B0023BYDHK?ref=ppx_yo2ov_dt_b_fed_asin_title&
 App will react to a switch - in my instance it's the turntable power. This prevents it from running all the time for no reason.
 
 You can set the silence gap also (default 2s)
+
+Listener messages and Python logging warnings include an ISO 8601 timestamp
+with the container's local time zone offset. Multiline log entries have a
+timestamp on each line. Output written directly to stderr (such as an
+uncaught Python traceback) is not formatted by the Listener logger.
