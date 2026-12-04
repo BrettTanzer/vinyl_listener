@@ -1,5 +1,5 @@
 name: "Vinyl Listener"
-version: "1.6.4"
+version: "1.6.5"
 slug: "vinyl_listener"
 description: "Captures audio and publishes Shazam/ACRCloud metadata to MQTT."
 arch:
@@ -31,6 +31,7 @@ options:
   manual_threshold: 500
   needle_drop_floor: 300
   debug_mode: false
+  gap_shadow_enabled: false
   catalog_enabled: false
   catalog_api_key: ""
   lastfm_enabled: false
@@ -58,6 +59,7 @@ schema:
   manual_threshold: int(10,32000)
   needle_drop_floor: int(10,32000)
   debug_mode: bool
+  gap_shadow_enabled: bool
   catalog_enabled: bool
   catalog_api_key: password?
   lastfm_enabled: bool

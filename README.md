@@ -63,6 +63,33 @@ returned record includes copy details as well as track and timing data.
 
 The Listener checks the selection in the background every 15 seconds and logs
 connection, selection, and error state changes. A failure clears the cached
-selection and does not interrupt normal audio recognition. This is diagnostic
-integration only: the selection does not yet influence identification,
-track transitions, or audio playback.
+selection and does not interrupt normal audio recognition. With debug mode on,
+recognized title and artist metadata are compared with the current selected
+tracklist. A single text match is only a possible match, not proof; duplicate,
+missing, or conflicting evidence stays unresolved. Track credits marked
+`primary` override the album's primary artist; songwriter and other credits
+are not treated as performers. The comparison does not influence
+identification, track transitions, pressing refinement, or audio playback.
+For a unique possible match, debug logs also show the available verified,
+catalog, or printed duration (in that order). This reference is not an
+estimate of current position or end time, and is not reported for ambiguous
+matches. Recognition offsets are not used.
+
+## Experimental gap shadow diagnostics
+
+Set `gap_shadow_enabled` to enable diagnostic logs; it defaults off and does
+not require `debug_mode`. After a successful recognition, the shadow monitor
+uses the median of ten approximately one-second RMS observations as a
+provisional music baseline. It looks for a drop below 30% that stays below 45%
+for two seconds, then a rise to 45% held for one second. Peak clicks alone do
+not reset it; missing observations interrupt its holds. Recognition capture
+and other blocking work can cause gaps in observations.
+For local audio, the existing capture path reports a recording failure as zero
+levels, so the shadow monitor cannot distinguish that failure from silence.
+
+The monitor logs only possible quiet and boundary candidates. It does not
+control the existing detector, identification, MQTT, or playback, and does not
+detect runout or publish audio-present state. The baseline, thresholds, and
+holds are experimental: a quiet passage or runout may resemble a gap, and the
+collected sparse observations cannot establish accuracy or false-positive
+rates.

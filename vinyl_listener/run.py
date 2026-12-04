@@ -15,6 +15,8 @@ import math
 from timestamp_logging import configure_logging
 from shazam_offset import first_match_offset
 from catalog_selection import CatalogSelectionMonitor
+from catalog_match import log_catalog_match
+from gap_detector import ShadowGapMonitor, run_shadow_diagnostic
 
 log = configure_logging()
 
@@ -52,6 +54,7 @@ LASTFM_KEY = config.get('lastfm_api_key')
 MAX_RETRIES = config.get('max_retries', 3)
 SAMPLE_DELAY = config.get('sample_delay_seconds', 5)
 DEBUG_MODE = config.get('debug_mode', False)
+GAP_SHADOW_ENABLED = config.get('gap_shadow_enabled', False)
 
 SPEED_CORRECTION = config.get('speed_correction', 1.0)
 SPEED_SEARCH = config.get('speed_search', False)
@@ -667,6 +670,7 @@ def main_loop():
     diagnostic_quiet_active = False
     last_track_diagnostic_time = 0.0
     last_click_diagnostic_time = 0.0
+    gap_shadow = ShadowGapMonitor(log) if GAP_SHADOW_ENABLED else None
     
     while True:
         turntable_on = is_turntable_on()
@@ -694,6 +698,7 @@ def main_loop():
                 manual_calibration_requested.clear()
 
         if not turntable_on:
+            gap_shadow = run_shadow_diagnostic(gap_shadow, "reset", log)
             in_track_lock = False
             silence_seconds = 0
             diagnostic_quiet_active = False
@@ -702,6 +707,7 @@ def main_loop():
             
         volume, rms = get_local_level()
         if volume is None:
+            gap_shadow = run_shadow_diagnostic(gap_shadow, "source_unavailable", log)
             diagnostic_quiet_active = False
             time.sleep(0.1)
             continue
@@ -715,6 +721,9 @@ def main_loop():
                     log(f"⚠️ Automatic calibration deferred: audio source unavailable ({error})")
             time.sleep(0.1)
             continue
+
+        if gap_shadow:
+            gap_shadow = run_shadow_diagnostic(gap_shadow, "observe", log, time.monotonic(), volume, rms)
         
         if in_track_lock:
             now = time.monotonic()
@@ -767,7 +776,8 @@ def main_loop():
                 if time.time() < next_retry_time:
                     time.sleep(0.1)
                     continue
-                    
+
+                gap_shadow = run_shadow_diagnostic(gap_shadow, "interrupt", log)
                 if failed_attempts == 0 and SAMPLE_DELAY > 0:
                     log(f"⏳ Track start detected. Letting the intro play for {SAMPLE_DELAY}s before sampling...")
                     time.sleep(SAMPLE_DELAY)
@@ -800,6 +810,8 @@ def main_loop():
                 result = asyncio.run(identify_hybrid(recognition_file))
                 
                 if result:
+                    if DEBUG_MODE and catalog_monitor:
+                        log_catalog_match(catalog_monitor, result, log)
                     art = get_album_art(result['artist'], result['title'])
                     payload = {"title": result['title'], "artist": result['artist'], "album_art": art}
                     
@@ -809,6 +821,7 @@ def main_loop():
                     scrobble_track(result['artist'], result['title'])
                     
                     in_track_lock = True
+                    gap_shadow = run_shadow_diagnostic(gap_shadow, "start", log)
                     silence_seconds = 0
                     diagnostic_quiet_active = False
                     last_track_diagnostic_time = time.monotonic()

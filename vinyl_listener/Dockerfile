@@ -17,7 +17,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the app logic
-COPY run.py timestamp_logging.py shazam_offset.py catalog_selection.py ./
+COPY run.py timestamp_logging.py shazam_offset.py catalog_selection.py catalog_match.py gap_detector.py ./
 
 # Run the script
 CMD [ "python", "-u", "./run.py" ]
