@@ -42,3 +42,7 @@ Listener messages and Python logging warnings include an ISO 8601 timestamp
 with the container's local time zone offset. Multiline log entries have a
 timestamp on each line. Output written directly to stderr (such as an
 uncaught Python traceback) is not formatted by the Listener logger.
+
+With debug mode enabled, successful Shazam results log the first match's raw
+offset when available. It is not yet used to estimate playback position or
+control track detection.

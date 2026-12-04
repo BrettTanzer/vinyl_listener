@@ -13,6 +13,7 @@ import threading
 import wave
 import math
 from timestamp_logging import configure_logging
+from shazam_offset import first_match_offset
 
 log = configure_logging()
 
@@ -504,7 +505,18 @@ async def try_shazam(file_path):
             log(f"🐛 [DEBUG] Shazam Raw Response: {json.dumps(out, indent=2) if out else 'None'}")
 
         if out and 'track' in out:
-            return {'title': out['track']['title'], 'artist': out['track']['subtitle'], 'source': 'Shazam'}
+            offset = first_match_offset(out)
+            if DEBUG_MODE:
+                if offset is None:
+                    log("🐛 [DEBUG] Shazam first-match offset unavailable.")
+                else:
+                    log(f"🐛 [DEBUG] Shazam first-match raw offset: {offset:.3f}s")
+            return {
+                'title': out['track']['title'],
+                'artist': out['track']['subtitle'],
+                'source': 'Shazam',
+                'shazam_offset_seconds': offset,
+            }
     except Exception as e:
         if DEBUG_MODE:
             log(f"🐛 [DEBUG] Shazam Request Failed: {e}")
