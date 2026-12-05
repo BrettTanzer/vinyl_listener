@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.6.6] - 2026-12-05
+### Fixed
+- Close each Shazam client after recognition to avoid leaking aiohttp sessions across event loops.
+- Retry MQTT connections asynchronously after startup and republish discovery and the latest retained state after reconnecting.
+
 ## [1.5.1] - 2026-09-22
 ### Fixed
 - Auto-calibrate now fires on needle drop (not turntable power-on); added `needle_drop_floor` option.

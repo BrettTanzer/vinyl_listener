@@ -17,6 +17,8 @@ from shazam_offset import first_match_offset
 from catalog_selection import CatalogSelectionMonitor
 from catalog_match import log_catalog_match
 from gap_detector import ShadowGapMonitor, run_shadow_diagnostic
+from mqtt_lifecycle import start_mqtt
+from shazam_lifecycle import use_shazam_client
 
 log = configure_logging()
 
@@ -30,7 +32,7 @@ with open('/data/options.json') as f:
     config = json.load(f)
 
 # --- CONFIGURATION ---
-MQTT_HOST = config.get('mqtt_host')
+MQTT_HOST = (config.get('mqtt_host') or '').strip()
 MQTT_PORT = 1883
 MQTT_USER = config.get('mqtt_user')
 MQTT_PASSWORD = config.get('mqtt_password')
@@ -359,10 +361,6 @@ def on_message(client, userdata, msg):
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 client.username_pw_set(MQTT_USER, MQTT_PASSWORD)
 client.on_message = on_message
-client.connect(MQTT_HOST, MQTT_PORT, 60)
-client.subscribe("home/vinyl/command/calibrate")
-client.loop_start()
-shazam = Shazam()
 
 def setup_mqtt_discovery():
     """Publishes device and sensor configurations to Home Assistant via MQTT Auto-Discovery."""
@@ -400,7 +398,34 @@ def setup_mqtt_discovery():
     }
     client.publish("homeassistant/button/vinyl_listener/calibrate/config", json.dumps(button_payload), retain=True)
 
-setup_mqtt_discovery()
+now_playing_payload = {"title": "Idle", "artist": "Turntable", "album_art": IDLE_IMAGE}
+
+
+def publish_now_playing(payload):
+    global now_playing_payload
+    now_playing_payload = payload
+    result = client.publish(
+        "home/vinyl/now_playing", json.dumps(payload), retain=True
+    )
+    if result.rc != mqtt.MQTT_ERR_SUCCESS:
+        log(
+            f"⚠️ MQTT publish was not queued (result {result.rc}); "
+            "the latest state will be sent after reconnection."
+        )
+
+
+def handle_mqtt_connected(connected_client):
+    result, _ = connected_client.subscribe("home/vinyl/command/calibrate")
+    if result != mqtt.MQTT_ERR_SUCCESS:
+        log(f"⚠️ MQTT calibration subscription failed (result {result}).")
+    setup_mqtt_discovery()
+    publish_now_playing(now_playing_payload)
+
+
+if not MQTT_HOST:
+    raise ValueError("mqtt_host must be configured")
+
+start_mqtt(client, MQTT_HOST, MQTT_PORT, log, handle_mqtt_connected)
 
 def is_turntable_on():
     token = os.environ.get("SUPERVISOR_TOKEN", "").strip()
@@ -501,12 +526,12 @@ def identify_acrcloud(file_path):
             log(f"🐛 [DEBUG] ACRCloud Request Failed: {e}")
         return None
 
-async def try_shazam(file_path):
+async def try_shazam(file_path, shazam_client):
     try:
         if DEBUG_MODE:
             log("🐛 [DEBUG] Querying Shazam API...")
 
-        out = await shazam.recognize(file_path)
+        out = await shazam_client.recognize(file_path)
 
         if DEBUG_MODE:
             log(f"🐛 [DEBUG] Shazam Raw Response: {json.dumps(out, indent=2) if out else 'None'}")
@@ -560,39 +585,43 @@ def identify_audd(file_path):
     return None
 
 async def identify_hybrid(file_path):
-    result = await try_shazam(file_path)
-    if result:
-        return result
+    async def identify_with_client(shazam_client):
+        result = await try_shazam(file_path, shazam_client)
+        if result:
+            return result
 
-    if SPEED_SEARCH:
-        log("🔍 Speed search: trying pitch-shifted variants via Shazam...")
-        variants = make_speed_variants(file_path)
-        for variant in variants:
-            result = await try_shazam(variant)
-            if result:
-                log(f"🎯 Speed search matched at {os.path.basename(variant)}")
-                cleanup_files(variants)
-                return result
-        cleanup_files(variants)
+        if SPEED_SEARCH:
+            log("🔍 Speed search: trying pitch-shifted variants via Shazam...")
+            variants = make_speed_variants(file_path)
+            for variant in variants:
+                result = await try_shazam(variant, shazam_client)
+                if result:
+                    log(f"🎯 Speed search matched at {os.path.basename(variant)}")
+                    cleanup_files(variants)
+                    return result
+            cleanup_files(variants)
 
-    result = identify_audd(file_path)
-    if result:
-        return result
+        result = identify_audd(file_path)
+        if result:
+            return result
 
-    if ACR_KEY and ACR_SECRET:
-        if DEBUG_MODE:
-            log("🐛 [DEBUG] AudD did not match. Falling back to ACRCloud...")
-        else:
-            log("AudD failed, falling back to ACRCloud...")
+        if ACR_KEY and ACR_SECRET:
+            if DEBUG_MODE:
+                log("🐛 [DEBUG] AudD did not match. Falling back to ACRCloud...")
+            else:
+                log("AudD failed, falling back to ACRCloud...")
 
-        out = identify_acrcloud(file_path)
-        if out and out.get('status', {}).get('msg') == 'Success':
-            metadata = out['metadata']['music'][0]
-            title = metadata.get('title', 'Unknown')
-            artist = metadata['artists'][0].get('name', 'Unknown') if metadata.get('artists') else 'Unknown'
-            return {'title': title, 'artist': artist, 'source': 'ACRCloud'}
+            out = identify_acrcloud(file_path)
+            if out and out.get('status', {}).get('msg') == 'Success':
+                metadata = out['metadata']['music'][0]
+                title = metadata.get('title', 'Unknown')
+                artists = metadata.get('artists')
+                artist = artists[0].get('name', 'Unknown') if artists else 'Unknown'
+                return {'title': title, 'artist': artist, 'source': 'ACRCloud'}
 
-    return None
+        return None
+
+    return await use_shazam_client(Shazam, identify_with_client)
 
 def get_album_art(artist, title):
     """Fetches album art from iTunes, with a fallback to Last.fm for underground metadata."""
@@ -684,7 +713,7 @@ def main_loop():
             if not turntable_on and last_turntable_state is True:
                 log("🛑 Turntable is OFF. Clearing MQTT track data.")
                 clear_payload = {"title": "Idle", "artist": "Turntable", "album_art": IDLE_IMAGE}
-                client.publish("home/vinyl/now_playing", json.dumps(clear_payload), retain=True)
+                publish_now_playing(clear_payload)
                 failed_attempts = 0
 
             last_turntable_state = turntable_on
@@ -816,7 +845,7 @@ def main_loop():
                     payload = {"title": result['title'], "artist": result['artist'], "album_art": art}
                     
                     log(f"🔥 NEW TRACK DETECTED via {result['source']}: {result['artist']} - {result['title']}")
-                    client.publish("home/vinyl/now_playing", json.dumps(payload), retain=True)
+                    publish_now_playing(payload)
                     
                     scrobble_track(result['artist'], result['title'])
                     
@@ -831,7 +860,7 @@ def main_loop():
                     if failed_attempts >= MAX_RETRIES:
                         log(f"❌ Failed to identify audio {MAX_RETRIES} times. Locking out until next track to save API credits.")
                         payload = {"title": "Unknown Track", "artist": "Unknown Artist", "album_art": IDLE_IMAGE}
-                        client.publish("home/vinyl/now_playing", json.dumps(payload), retain=True)
+                        publish_now_playing(payload)
                         
                         in_track_lock = True
                         silence_seconds = 0

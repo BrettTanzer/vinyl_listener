@@ -43,6 +43,10 @@ with the container's local time zone offset. Multiline log entries have a
 timestamp on each line. Output written directly to stderr (such as an
 uncaught Python traceback) is not formatted by the Listener logger.
 
+MQTT connects asynchronously and retries if the broker is unavailable at
+startup or disconnects. On reconnection, the Listener re-sends discovery
+configuration and its latest retained Now Playing state.
+
 With debug mode enabled, successful Shazam results log the first match's raw
 offset when available. It is not yet used to estimate playback position or
 control track detection.
