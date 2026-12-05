@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.6.7] - 2026-12-05
+### Fixed
+- Handle Paho MQTT reason codes without crashing the connection callbacks.
+
 ## [1.6.6] - 2026-12-05
 ### Fixed
 - Close each Shazam client after recognition to avoid leaking aiohttp sessions across event loops.

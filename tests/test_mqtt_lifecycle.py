@@ -24,6 +24,14 @@ class FakeMqttClient:
         self.calls.append(("loop_start",))
 
 
+class FakeReasonCode:
+    def __init__(self, value):
+        self.value = value
+
+    def __str__(self):
+        return str(self.value)
+
+
 class MqttLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.client = FakeMqttClient()
@@ -44,16 +52,16 @@ class MqttLifecycleTests(unittest.TestCase):
         )
 
     def test_successful_reconnect_runs_connected_setup_each_time(self):
-        for _ in range(2):
-            self.client.on_connect(self.client, None, {}, 0, None)
+        self.client.on_connect(self.client, None, {}, FakeReasonCode(0), None)
+        self.client.on_connect(self.client, None, {}, 0, None)
 
         self.assertEqual(self.connections, [self.client, self.client])
         self.assertEqual(self.logs.count("✅ Connected to MQTT broker."), 2)
 
     def test_failed_connections_and_disconnects_are_reported(self):
         self.client.on_connect_fail(self.client, None)
-        self.client.on_connect(self.client, None, {}, 5, None)
-        self.client.on_disconnect(self.client, None, None, 7, None)
+        self.client.on_connect(self.client, None, {}, FakeReasonCode(5), None)
+        self.client.on_disconnect(self.client, None, None, FakeReasonCode(7), None)
         self.client.on_disconnect(self.client, None, None, 0, None)
 
         self.assertEqual(
