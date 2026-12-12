@@ -96,6 +96,9 @@ class ShadowGapMonitorTests(unittest.TestCase):
             monitor.observe(*observation)
         self.assertTrue(any("quiet candidate" in message for message in messages))
         self.assertTrue(any("possible boundary" in message for message in messages))
+        self.assertEqual(monitor.boundary_at, 14)
+        monitor.observe(15, 10000, 4000)
+        self.assertIsNone(monitor.boundary_at)
 
     def test_missing_data_interrupts_candidate_and_unavailable_source_resets(self):
         messages = []

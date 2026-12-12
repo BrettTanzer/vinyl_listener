@@ -84,6 +84,30 @@ def match_catalog_track(record, title, artist):
     return "possible", matches[0]
 
 
+def recognition_payload(result, artwork, recognized_at, monitor):
+    """Build a recognition snapshot without claiming that it is still playing."""
+    payload = {
+        "title": result["title"],
+        "artist": result["artist"],
+        "album_art": artwork,
+        "recognized_at": recognized_at,
+        "catalog_status": "disabled",
+        "catalog_match": "unavailable",
+        "catalog_copy_id": None,
+    }
+    if monitor is None:
+        return payload
+
+    status, record = monitor.snapshot()
+    payload["catalog_status"] = status
+    if status == "selected":
+        outcome, _ = match_catalog_track(record, result["title"], result["artist"])
+        payload["catalog_match"] = outcome
+        if isinstance(record, dict) and isinstance(record.get("copy"), dict):
+            payload["catalog_copy_id"] = record["copy"].get("vinyl_id")
+    return payload
+
+
 def _duration_hint(track):
     for field, kind in (
         ("verified_duration_ms", "verified"),

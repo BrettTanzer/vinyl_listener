@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.7.0] - 2026-12-12
+### Added
+- Opt-in focused network-audio monitoring during recognition, Catalog-timed track projection, and independent source activity.
+- Conservative source-side runout candidates and timestamped source heartbeats; neither is a speaker playback clock.
+- Calibration safeguards and regression tests for recognition, projection, source state, and MQTT continuity.
+
+### Deployment notes
+- Debug logging, gap shadow diagnostics, legacy timing assist, and focused playback remain off by default.
+- Existing HA options survive updates. Set `debug_mode: false` explicitly when updating an installation that enabled verbose diagnostics.
+- Buffered speaker alignment and automatic runout pause/resume are not implemented. Do not schedule speaker actions directly from source-side runout events.
+
 ## [1.6.7] - 2026-12-05
 ### Fixed
 - Handle Paho MQTT reason codes without crashing the connection callbacks.

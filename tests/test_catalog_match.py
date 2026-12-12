@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vinyl_listener"))
-from catalog_match import log_catalog_match, match_catalog_track
+from catalog_match import log_catalog_match, match_catalog_track, recognition_payload
 
 
 def credit(name, role="primary", credited_name=None):
@@ -40,6 +40,33 @@ class Monitor:
 
 
 class CatalogMatchTests(unittest.TestCase):
+    def test_recognition_snapshot_records_time_and_possible_catalog_match(self):
+        selected = record()
+        selected["copy"] = {"vinyl_id": "VINYL-0001"}
+        payload = recognition_payload(
+            {"title": "Blew", "artist": "Nirvana"},
+            "cover", "2026-12-12T02:00:00+00:00", Monitor("selected", selected),
+        )
+        self.assertEqual(payload["recognized_at"], "2026-12-12T02:00:00+00:00")
+        self.assertEqual(payload["catalog_status"], "selected")
+        self.assertEqual(payload["catalog_match"], "possible")
+        self.assertEqual(payload["catalog_copy_id"], "VINYL-0001")
+        self.assertEqual(payload["album_art"], "cover")
+
+    def test_recognition_snapshot_does_not_claim_unavailable_or_conflicting_match(self):
+        result = {"title": "Other", "artist": "Nirvana"}
+        selected = record()
+        selected["copy"] = {"vinyl_id": "VINYL-0001"}
+        conflicting = recognition_payload(result, "", "time", Monitor("selected", selected))
+        self.assertEqual(conflicting["catalog_match"], "unresolved")
+        for monitor, status in [(None, "disabled"), (Monitor("unavailable", None), "unavailable"),
+                                (Monitor("empty", None), "empty")]:
+            with self.subTest(status=status):
+                payload = recognition_payload(result, "", "time", monitor)
+                self.assertEqual(payload["catalog_status"], status)
+                self.assertEqual(payload["catalog_match"], "unavailable")
+                self.assertIsNone(payload["catalog_copy_id"])
+
     def test_unique_match_uses_primary_artist_not_songwriter(self):
         selected = record()
         outcome, match = match_catalog_track(selected, "  BLEW ", "nirvana")

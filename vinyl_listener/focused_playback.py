@@ -1,0 +1,140 @@
+"""Audio-led recognition and provisional same-side playback projection."""
+
+import math
+import struct
+from statistics import median
+
+from audio_activity import AudioActivity
+from projected_playback import create_projection
+from runout import RunoutClicks
+
+
+class FocusedPlayback:
+    DISPLAY_QUIET_SECONDS = 5.0
+
+    def __init__(self, sample_rate, channels):
+        self.rate = sample_rate
+        self.channels = channels
+        self.activity = AudioActivity()
+        self.clicks = RunoutClicks(sample_rate, channels)
+        self.epoch = 0
+        self.projection = None
+        self.selection = None
+        self.generation = None
+        self.baseline = None
+        self.quiet_for = 0.0
+        self.last_click_check = 0.0
+        self.click_hits = 0
+        self.reported_runout = False
+        self.source_state = "listening"
+        self.display_quiet_for = 0.0
+        self.display_active_for = 0.0
+
+    def reset(self):
+        self.epoch += 1
+        self.activity.reset()
+        self.clicks.reset()
+        self.projection = None
+        self.selection = None
+        self.generation = None
+        self.baseline = None
+        self.quiet_for = 0.0
+        self.last_click_check = 0.0
+        self.click_hits = 0
+        self.reported_runout = False
+        self.source_state = "listening"
+        self.display_quiet_for = 0.0
+        self.display_active_for = 0.0
+
+    def complete(self, epoch, generation, selection, result, sample_start, sample_end, now):
+        if (epoch != self.epoch or generation != self.generation
+                or not self.activity.active or self.quiet_for >= 2):
+            return False, "audio changed during recognition"
+        if selection != self.selection:
+            return False, "Catalog selection changed during recognition"
+        status, record = selection
+        self.projection, reason = create_projection(
+            status, record, result, sample_start, sample_end, now, generation
+        )
+        return True, reason
+
+    def observe(self, pcm, now, generation, selection, threshold):
+        events = []
+        if self.generation is not None and generation != self.generation:
+            self.reset()
+            events.append(("reset", "audio stream changed"))
+        self.generation = generation
+        if self.selection is not None and selection != self.selection:
+            self.epoch += 1
+            self.projection = None
+            events.append(("reset", "Catalog selection changed"))
+        self.selection = selection
+        if not pcm:
+            return events
+        if len(pcm) % (2 * self.channels):
+            raise ValueError("audio data contains an incomplete PCM frame")
+        count = len(pcm) // 2
+        values = struct.unpack(f"<{count}h", pcm)
+        frame_size = max(self.channels, round(self.rate * 0.02) * self.channels)
+        levels = [
+            math.sqrt(sum(value * value for value in frame) / len(frame))
+            for start in range(0, count, frame_size)
+            for frame in (values[start:start + frame_size],)
+        ]
+        rms = median(levels)
+        seconds = count / (self.rate * self.channels)
+        quiet_threshold = max(threshold * 0.25, (self.baseline or 0) * 0.3)
+        if rms < quiet_threshold:
+            self.display_quiet_for += seconds
+            self.display_active_for = 0.0
+        else:
+            self.display_quiet_for = 0.0
+            self.display_active_for += seconds
+        action = self.activity.observe(rms, threshold, seconds)
+        if self.activity.active and self.display_active_for >= self.activity.START_SECONDS:
+            self.source_state = "music"
+            self.reported_runout = False
+        elif self.source_state == "music" and self.display_quiet_for >= self.DISPLAY_QUIET_SECONDS:
+            self.source_state = "quiet"
+        if action == "start" or (
+            action == "resume"
+            and (self.projection is None or not self.projection.near_track_end(now))
+        ):
+            self.epoch += 1
+            self.projection = None
+            self.clicks.reset()
+            self.baseline = rms
+            self.reported_runout = False
+            events.append(("recognize", self.epoch))
+        elif action == "quiet":
+            self.epoch += 1
+            self.projection = None
+            self.baseline = None
+            events.append(("reset", "extended quiet; needle position is unknown"))
+        if self.activity.active and self.baseline and rms >= self.baseline * 0.5:
+            self.baseline = self.baseline * 0.95 + rms * 0.05
+        if self.baseline and rms < self.baseline * 0.3:
+            self.quiet_for += seconds
+        else:
+            self.quiet_for = 0.0
+        self.clicks.feed(pcm)
+
+        if self.projection is not None:
+            projected, reason = self.projection.advance(*selection, generation, now)
+            if projected:
+                events.append(("projected", projected))
+            if reason:
+                events.append(("projection_stopped", reason))
+                if reason != "projected side ended; runout is not confirmed":
+                    self.projection = None
+            if self.projection is not None and self.projection.near_side_end(now) and self.quiet_for >= 2:
+                if now - self.last_click_check >= 1:
+                    self.last_click_check = now
+                    self.click_hits = self.click_hits + 1 if self.clicks.candidate() else 0
+                    if self.click_hits >= 2 and not self.reported_runout:
+                        self.reported_runout = True
+                        self.source_state = "runout"
+                        events.append(("runout_candidate", None))
+            else:
+                self.click_hits = 0
+        return events

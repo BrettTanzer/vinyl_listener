@@ -64,6 +64,14 @@
       "name": "Experimental Gap Shadow Diagnostics",
       "description": "Log tentative RMS-based gap candidates without changing track detection or playback."
     },
+    "timing_assist_enabled": {
+      "name": "Experimental Timing-Assisted Recognition",
+      "description": "Use a selected Catalog copy and an audio boundary to request another recognition near an expected track change."
+    },
+    "focused_playback_enabled": {
+      "name": "Focused Vinyl Playback",
+      "description": "Monitor network audio during recognition and project track changes from the selected Catalog copy. Runout indications are candidates only."
+    },
     "catalog_enabled": {
       "name": "Connect to Vinyl Catalog",
       "description": "Read the selected copy from the local Vinyl Catalog app."

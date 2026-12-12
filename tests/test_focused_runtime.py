@@ -1,0 +1,249 @@
+import asyncio
+import importlib.util
+import json
+import struct
+import sys
+import threading
+import time
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "vinyl_listener"))
+from test_projected_playback import record, recognition
+
+
+def load_runtime():
+    paho = types.ModuleType("paho")
+    mqtt_package = types.ModuleType("paho.mqtt")
+    mqtt = types.ModuleType("paho.mqtt.client")
+    paho.mqtt = mqtt_package
+    mqtt_package.client = mqtt
+    mqtt.Client = mock.Mock(return_value=mock.Mock())
+    mqtt.CallbackAPIVersion = types.SimpleNamespace(VERSION2=2)
+    mqtt.MQTT_ERR_SUCCESS = 0
+    requests = types.ModuleType("requests")
+    requests.RequestException = Exception
+    requests.get = mock.Mock(return_value=mock.Mock(json=lambda: {"state": "on"}))
+    shazamio = types.ModuleType("shazamio")
+    shazamio.Shazam = mock.Mock()
+    modules = {
+        "paho": paho, "paho.mqtt": mqtt_package, "paho.mqtt.client": mqtt,
+        "requests": requests, "shazamio": shazamio, "pylast": types.ModuleType("pylast"),
+    }
+    spec = importlib.util.spec_from_file_location("focused_runtime_test", ROOT / "vinyl_listener" / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    options = json.dumps({"mqtt_host": "example", "audio_source_mode": "local_audio"})
+    with mock.patch.dict(sys.modules, modules), mock.patch("builtins.open", mock.mock_open(read_data=options)), \
+            mock.patch("mqtt_lifecycle.start_mqtt"):
+        spec.loader.exec_module(module)
+    return module
+
+
+class FocusedRuntimeTests(unittest.TestCase):
+    def test_normal_recognition_omits_raw_json_until_debug_is_enabled(self):
+        run = load_runtime()
+        raw = {
+            "track": {"title": "Song", "subtitle": "Artist"},
+            "matches": [{"offset": 2.5}],
+            "provider_details": "verbose-payload",
+        }
+        provider = types.SimpleNamespace(recognize=mock.AsyncMock(return_value=raw))
+        with mock.patch.object(run, "log") as log:
+            result = asyncio.run(run.try_shazam("sample.wav", provider))
+        self.assertEqual(result["title"], "Song")
+        self.assertEqual(result["shazam_offset_seconds"], 2.5)
+        log.assert_not_called()
+        run.DEBUG_MODE = True
+        with mock.patch.object(run, "log") as log:
+            self.assertEqual(asyncio.run(run.try_shazam("sample.wav", provider)), result)
+        self.assertTrue(any("verbose-payload" in str(call) for call in log.call_args_list))
+
+    def test_network_cursor_reports_frames_once_and_rejects_reconnects(self):
+        run = load_runtime()
+        source = run.NetworkAudioSource.__new__(run.NetworkAudioSource)
+        source._condition = threading.Condition()
+        source._available = True
+        source._last_data_time = time.monotonic()
+        source._generation = 1
+        source._base_frame = 10
+        source._next_frame = 12
+        source._buffer = bytearray(b"abcdefgh")
+        self.assertEqual(source.read_available(None), (b"", (1, 12)))
+        self.assertEqual(source.read_available((1, 10)), (b"abcdefgh", (1, 12)))
+        with self.assertRaises(run.AudioSourceUnavailable):
+            source.read_available((2, 10))
+        with self.assertRaises(run.AudioSourceUnavailable):
+            source.read_available((1, 9))
+
+    def test_recognition_job_rejects_transient_before_provider_call(self):
+        run = load_runtime()
+        with mock.patch.object(run, "capture_audio_sample", return_value=True), \
+                mock.patch.object(run, "has_sustained_music", return_value=False), \
+                mock.patch.object(run, "identify_hybrid") as identify, \
+                mock.patch.object(run, "cleanup_files"):
+            result = run.focused_recognition(1, 2, ("empty", None), 300, 0)
+        self.assertIsNone(result[5])
+        identify.assert_not_called()
+
+    def test_loop_publishes_recognition_then_estimated_next_track(self):
+        run = load_runtime()
+        selected = record()
+        selected["discs"][0]["sides"][0]["tracks"][1]["catalog_duration_ms"] = 5000
+        selection = ("selected", selected)
+
+        class Source:
+            SAMPLE_RATE = 100
+            CHANNELS = 1
+
+            def read_available(self, cursor):
+                position = 1 if cursor is None else cursor[1] + 1
+                return struct.pack("<100h", *([500] * 100)), (1, position)
+
+        class Worker:
+            def __init__(self, _recognize):
+                self.running = False
+                self.result = None
+
+            def start(self, epoch, generation, snapshot, threshold, delay):
+                self.running = True
+                start = time.monotonic() - 0.02
+                matched = {**recognition(), "shazam_offset_seconds": 4.0}
+                self.result = (
+                    (epoch, generation, snapshot, start, start + 0.01, matched, "",
+                     "2026-12-12T12:00:00+00:00"), None
+                )
+
+            def poll(self):
+                if self.result is None:
+                    return None
+                result, self.result = self.result, None
+                self.running = False
+                return result
+
+        run.network_audio_source = Source()
+        run.catalog_monitor = mock.Mock(snapshot=lambda: selection)
+        run.RecognitionWorker = Worker
+        run.AUTO_CALIBRATE = False
+        run.SAMPLE_DELAY = 0
+        stop = threading.Event()
+        published = []
+
+        def publish(payload):
+            published.append(payload)
+            if payload.get("metadata_kind") == "projected":
+                stop.set()
+
+        with mock.patch.object(run, "publish_now_playing", side_effect=publish), \
+                mock.patch.object(run, "scrobble_track"), \
+                mock.patch.dict("os.environ", {"SUPERVISOR_TOKEN": "test-token"}):
+            thread = threading.Thread(target=run.focused_main_loop, args=(stop,))
+            thread.start()
+            self.assertTrue(stop.wait(5), "projected track was not published")
+            thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(any(item.get("metadata_kind") == "recognized" for item in published))
+        projected = next(item for item in published if item.get("metadata_kind") == "projected")
+        self.assertEqual(projected["title"], "Chapel of Love")
+        self.assertIn("projected_at", projected)
+        self.assertEqual(projected["source_state"], "music")
+        self.assertIn("source_updated_at", projected)
+
+    def test_loop_reports_quiet_resume_and_stream_loss(self):
+        run = load_runtime()
+        chunks = iter([(500, 2), (0, 4), (0, 1), (500, 1), (0, 1), (500, 2)])
+
+        class Source:
+            SAMPLE_RATE = 100
+            CHANNELS = 1
+
+            def read_available(self, cursor):
+                chunk = next(chunks, None)
+                if chunk is None:
+                    raise run.AudioSourceUnavailable("disconnected")
+                level, seconds = chunk
+                count = seconds * self.SAMPLE_RATE
+                return struct.pack(f"<{count}h", *([level] * count)), (1, 1)
+
+        run.network_audio_source = Source()
+        run.client.publish.return_value.rc = run.mqtt.MQTT_ERR_SUCCESS
+        run.catalog_monitor = mock.Mock(snapshot=lambda: ("disabled", None))
+        stop = threading.Event()
+        published = []
+        original_publish = run.publish_now_playing
+
+        def publish(payload):
+            published.append(payload)
+            original_publish(payload)
+            if payload["source_state"] == "unavailable":
+                stop.set()
+
+        worker = mock.Mock(running=True)
+        worker.poll.return_value = None
+        with mock.patch.object(run, "RecognitionWorker", return_value=worker), \
+                mock.patch.object(run, "publish_now_playing", side_effect=publish), \
+                mock.patch.dict("os.environ", {"SUPERVISOR_TOKEN": "test-token"}):
+            thread = threading.Thread(target=run.focused_main_loop, args=(stop,))
+            thread.start()
+            try:
+                self.assertTrue(stop.wait(5), "stream loss was not published")
+            finally:
+                stop.set()
+                thread.join(2)
+        self.assertFalse(thread.is_alive())
+        states = [item["source_state"] for item in published]
+        self.assertIn("quiet", states)
+        self.assertEqual(states[-1], "unavailable")
+        self.assertEqual(states[states.index("quiet") + 1], "music")
+        self.assertTrue(all("source_updated_at" in item for item in published))
+
+    def test_source_heartbeats_preserve_runout_announcement_attribute(self):
+        run = load_runtime()
+        clock = [100.0]
+        tracker = mock.Mock(source_state="runout")
+        tracker.observe.side_effect = [[("runout_candidate", None)], [], []]
+
+        class Source:
+            SAMPLE_RATE = 100
+            CHANNELS = 1
+
+            def read_available(self, cursor):
+                clock[0] += 11
+                return b"", (1, 1)
+
+        run.network_audio_source = Source()
+        run.client.publish.return_value.rc = run.mqtt.MQTT_ERR_SUCCESS
+        stop = threading.Event()
+        published = []
+        original_publish = run.publish_now_playing
+
+        def publish(payload):
+            published.append(payload)
+            original_publish(payload)
+            if len(published) == 3:
+                stop.set()
+
+        worker = mock.Mock(running=True)
+        worker.poll.return_value = None
+        with mock.patch.object(run, "FocusedPlayback", return_value=tracker), \
+                mock.patch.object(run, "RecognitionWorker", return_value=worker), \
+                mock.patch.object(run, "time", types.SimpleNamespace(monotonic=lambda: clock[0])), \
+                mock.patch.object(run, "publish_now_playing", side_effect=publish), \
+                mock.patch.dict("os.environ", {"SUPERVISOR_TOKEN": "test-token"}):
+            thread = threading.Thread(target=run.focused_main_loop, args=(stop,))
+            thread.start()
+            try:
+                self.assertTrue(stop.wait(5), "runout heartbeats were not published")
+            finally:
+                stop.set()
+                thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(all(item["runout_status"] == "candidate" for item in published))
+        self.assertTrue(all(item["source_state"] == "runout" for item in published))
+
+
+if __name__ == "__main__":
+    unittest.main()

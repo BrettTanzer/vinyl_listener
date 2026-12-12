@@ -1,6 +1,10 @@
 # Vinyl Listener
 Vinyl Listener for Home Assistant A high-precision vinyl identification app.
 
+The consolidated `main` baseline is 1.7.0. Experimental branch tips are
+preserved under `archive/2026-12-12/` tags; `main` is the development and
+deployment source.
+
 Features
 Hybrid Identification: Attempts free local identification using Shazam first. Only falls back to ACRCloud if the track is not found, saving you API calls. You get 100 calls a day for the free level of ACRCloud.
 
@@ -47,13 +51,30 @@ MQTT connects asynchronously and retries if the broker is unavailable at
 startup or disconnects. On reconnection, the Listener re-sends discovery
 configuration and its latest retained Now Playing state.
 
+`debug_mode` defaults to `false` in both add-on options and runtime loading.
+Normal operation does not dump provider JSON responses. Gap-shadow
+diagnostics, legacy timing assist, and focused playback are separate opt-ins,
+also off by default. Updating an existing HA app preserves its saved options:
+explicitly set `debug_mode: false` before deploying if diagnostics were
+previously enabled. Keep errors and lifecycle/state-change logs available.
+
+Recognized MQTT messages also include `recognized_at` (UTC), the Catalog
+connection status, the comparison outcome, and the selected copy ID at
+recognition time. These fields are exposed as attributes on the title sensor.
+The timestamp and comparison are snapshots, not proof that the track is still
+playing or that the same copy is still selected; reconnection does not refresh
+the recognition time. Idle and unknown-track messages do not claim a match.
+The Catalog repository's metadata proxy can consume the timestamped title
+snapshot; that optional bridge does not turn recognition into verified
+speaker playback position.
+
 With debug mode enabled, successful Shazam results log the first match's raw
-offset when available. It is not yet used to estimate playback position or
-control track detection.
+offset when available. The optional timing assist below uses it only as a
+provisional recognition hint, not as a verified playback position.
 
 ## Optional Vinyl Catalog connection
 
-The debug build can monitor the playback copy selected in the local Home
+The Listener can monitor the playback copy selected in the local Home
 Assistant Vinyl Catalog app (`local_vinyl_catalog`). Enable `catalog_enabled`
 and set `catalog_api_key` to the same secret as Catalog's `listener_api_key`.
 Generate a unique secret from at least 32 cryptographically random bytes,
@@ -72,12 +93,118 @@ recognized title and artist metadata are compared with the current selected
 tracklist. A single text match is only a possible match, not proof; duplicate,
 missing, or conflicting evidence stays unresolved. Track credits marked
 `primary` override the album's primary artist; songwriter and other credits
-are not treated as performers. The comparison does not influence
+are not treated as performers. The comparison by itself does not influence
 identification, track transitions, pressing refinement, or audio playback.
 For a unique possible match, debug logs also show the available verified,
 catalog, or printed duration (in that order). This reference is not an
 estimate of current position or end time, and is not reported for ambiguous
-matches. Recognition offsets are not used.
+matches.
+
+## Focused playback (limited live validation)
+
+`focused_playback_enabled` defaults off, preserving the existing Listener.
+When enabled, it requires `network_stream`; Catalog must also be enabled and
+a copy selected for track projections. The selected copy must have a unique
+possible match and usable durations. Missing or ambiguous data leaves the
+identified title without inventing a position.
+
+The network stream is monitored while recognition runs in a separate worker.
+Two seconds of sustained audio start recognition; a mostly quiet sample is
+rejected before it reaches a provider. The existing capture length, initial
+delay, provider settings, and retry limit still apply. The mode uses the
+configured manual threshold even when `auto_calibrate` is set: automatic
+calibration after a needle drop can sample music. The manual calibration
+button remains available, but its result is not automatically verified.
+
+A Shazam offset provisionally anchored at the start of the sample and Catalog
+durations schedule estimated same-side titles. The metadata proxy displays
+recognized and projected titles without certainty labels; provenance remains
+available internally. A negative Shazam offset no larger in magnitude than
+the sample duration is treated as zero for projection; missing or more
+negative offsets do not establish a position.
+The code invalidates projections when the selection or audio stream changes,
+and does not move to the next side. An audio resumption after a quiet gap
+away from the expected transition requests a fresh identification. A gap
+near that transition is treated as part of normal playback; a needle drop
+there can therefore be missed. Twenty seconds of quiet clears the projected
+position; quiet music can also cause that reset.
+
+Focused mode also publishes `source_state` and `source_updated_at` on the
+existing retained Now Playing topic, with a discovered Vinyl Source State
+sensor. States are `listening`, `music`, `quiet`, `runout`, `off`, and
+`unavailable`; they describe source activity, not the MA player transport or
+the physical needle position. Five seconds below the absolute activity gate
+or 30% of the music baseline changes the display state to `quiet`. Two
+seconds of returning activity restore `music`. This display hold does not
+shorten the existing 20-second position reset or stop playback.
+
+Source state is refreshed every 10 seconds, without changing recognition
+or projection timestamps. The source sensor expires after 30 seconds without
+a message. The metadata proxy can reject a source snapshot older than 30
+seconds, including a stale retained payload republished after reconnect.
+Manual pause remains a separate HA switch; source activity never clears it.
+These source-display changes were deployed on 2026-12-12. HA reports
+`listening` with fresh heartbeats while Brett reports no music; needle,
+quiet/resumption and receiver artwork transitions still need live testing.
+
+Near the estimated end of the last track, repeated approximately 1.8-second
+clicks during quiet audio can publish a `runout_status` of `candidate` on the
+title sensor. This is not confirmed runout, and it does not stop or change
+playback. Other speeds, click-free runout, quiet music, and the sample-start
+offset have not been validated on this setup. No fixed HomeView delay is
+applied. Enable the mode only as part of an approved deployment and prepared
+end-to-end test.
+
+The existing HA runout announcement uses the transition to
+`runout_status: candidate`. Source heartbeats retain that attribute while
+runout persists, so they do not create a fresh announcement edge. Returning
+music clears it. The automation remains guarded by turntable-on, manual
+pause off, and the HomeView player playing; no second announcement mechanism
+is added to the Listener.
+
+On 2026-12-12, the deployed Listener reported one runout candidate during
+the Bette Midler retest. Offline replay at 44.1 kHz stereo reproduced the
+event about 15 seconds after low-level repeating groove noise settled,
+with no runout event during that recording's music. The raw click detector
+also matched two isolated seconds of music in a different recording:
+its output alone is not permission to stop playback. The existing
+side-end and relative-level gates remain necessary.
+
+The 2026-12-12 end-to-end test confirmed recognition, the projected Friends
+title, and manual pause/artwork/resume, but the source-side announcement and
+Listening cover arrived before the speaker finished the song. Buffered output
+alignment remains unresolved. Five seconds of delivered speaker runout before
+automatic pause, followed by automatic next-side resume, is requested but not
+implemented. Manual pause must remain authoritative. Do not enable a
+source-event timer as a substitute for that missing output alignment.
+
+## Legacy experimental timing-assisted recognition
+
+Automatic calibration samples audio after a detected needle drop; if music is
+already playing, its threshold may be too high. Calibration rejects a threshold
+at or above the 16-bit full-scale peak and logs that it kept the previous
+threshold (the configured manual threshold after startup). This safeguard does
+not validate lower thresholds. Manual calibration with the needle lifted can
+restore a usable threshold, but its suitability for groove noise is unverified.
+
+`timing_assist_enabled` applies only to the legacy mode and defaults off. With Catalog connected, network audio,
+speed correction set to 1.0, and speed search disabled, a successful Shazam
+identification may arm a provisional track-end window. It needs a unique
+possible match against the selected copy and a usable track duration and
+offset. The window allows for the offset referring to any point in the captured
+sample, plus five seconds on either side; the offset's actual semantics have
+not yet been verified.
+
+Only an RMS-based quiet-and-resume boundary inside that window requests another
+recognition. Timing alone never changes a track title; the existing Shazam
+result remains the last identified track until a new recognition succeeds.
+Changed or unavailable Catalog data, audio-stream reconnection, invalid timing,
+or a late response prevents use of the hint. The normal detector remains
+available. This experiment may miss gapless transitions or produce extra
+recognition requests for quiet passages; it does not change the audio path or
+compensate for HomeView buffering.
+This does not replace the existing needle-drop detector or publish a playback
+position; reliable detection of every needle drop remains unverified.
 
 ## Experimental gap shadow diagnostics
 

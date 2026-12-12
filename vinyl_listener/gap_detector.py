@@ -93,6 +93,7 @@ class ShadowGapMonitor:
 
     def reset(self):
         self._active = False
+        self.boundary_at = None
         self._baseline = []
         self._detector = None
         self._last_sample = None
@@ -111,6 +112,7 @@ class ShadowGapMonitor:
     def interrupt(self):
         if not self._active:
             return
+        self.boundary_at = None
         self._log("Gap shadow: recognition capture interrupts observations and pending candidates.")
         if self._detector is None:
             self._baseline.clear()
@@ -119,6 +121,7 @@ class ShadowGapMonitor:
         self._last_sample = None
 
     def observe(self, timestamp, peak, rms):
+        self.boundary_at = None
         if not self._active:
             return
         if self._last_sample is not None and timestamp - self._last_sample < self.SAMPLE_INTERVAL_SECONDS:
@@ -150,4 +153,5 @@ class ShadowGapMonitor:
         if event == "quiet_candidate":
             self._log(f"Gap shadow: quiet candidate; rms={rms:.2f} peak={peak}.")
         elif event == "boundary_candidate":
+            self.boundary_at = timestamp
             self._log(f"Gap shadow: possible boundary after quiet; rms={rms:.2f} peak={peak}.")

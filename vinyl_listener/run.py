@@ -12,13 +12,19 @@ import signal
 import threading
 import wave
 import math
+from datetime import datetime, timezone
 from timestamp_logging import configure_logging
 from shazam_offset import first_match_offset
 from catalog_selection import CatalogSelectionMonitor
-from catalog_match import log_catalog_match
+from catalog_match import log_catalog_match, recognition_payload
 from gap_detector import ShadowGapMonitor, run_shadow_diagnostic
+from timing_assist import boundary_matches, create_window
+from calibration import calibrated_threshold
 from mqtt_lifecycle import start_mqtt
 from shazam_lifecycle import use_shazam_client
+from audio_activity import has_sustained_music
+from focused_playback import FocusedPlayback
+from recognition_worker import RecognitionWorker
 
 log = configure_logging()
 
@@ -57,6 +63,8 @@ MAX_RETRIES = config.get('max_retries', 3)
 SAMPLE_DELAY = config.get('sample_delay_seconds', 5)
 DEBUG_MODE = config.get('debug_mode', False)
 GAP_SHADOW_ENABLED = config.get('gap_shadow_enabled', False)
+TIMING_ASSIST_ENABLED = config.get('timing_assist_enabled', False)
+FOCUSED_PLAYBACK_ENABLED = config.get('focused_playback_enabled', False)
 
 SPEED_CORRECTION = config.get('speed_correction', 1.0)
 SPEED_SEARCH = config.get('speed_search', False)
@@ -253,6 +261,25 @@ class NetworkAudioSource:
             sample.setframerate(self.SAMPLE_RATE)
             sample.writeframes(pcm)
 
+    def generation(self):
+        with self._condition:
+            return self._generation
+
+    def read_available(self, cursor):
+        """Read each buffered frame once, reporting reconnects and overruns."""
+        with self._condition:
+            if not self._available or self._last_data_time is None or time.monotonic() - self._last_data_time > 3:
+                raise AudioSourceUnavailable("stream is not delivering audio")
+            generation = self._generation
+            start = self._next_frame if cursor is None else cursor[1]
+            if cursor is not None and cursor[0] != generation:
+                raise AudioSourceUnavailable("stream reconnected")
+            if start < self._base_frame:
+                raise AudioSourceUnavailable("audio buffer overrun")
+            begin = (start - self._base_frame) * self.FRAME_WIDTH
+            end = (self._next_frame - self._base_frame) * self.FRAME_WIDTH
+            return bytes(self._buffer[begin:end]), (generation, self._next_frame)
+
     def stop(self):
         self._stop_event.set()
         process = self._process
@@ -313,29 +340,17 @@ def calibrate_noise_floor():
     log("🎧 Needle drop detected. Calibrating noise floor...")
     if network_audio_source:
         data = network_audio_source.read_next(1.5)
-        levels = sorted(
-            abs(value) for value in struct.unpack(
-                f"{len(data) // 2}h", data[:len(data) - len(data) % 2]
-            )
-        )
-        floor = levels[int(len(levels) * 0.95)] if levels else 0
-        new_threshold = max(300, int(floor * 2.5))
-        log(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
-        return new_threshold
-
-    process = subprocess.run(
-        ["arecord", "-D", "pulse", "-d", "1.5", "-f", "S16_LE", "-r", "16000", "-t", "raw"],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if process.returncode != 0 or not process.stdout:
-        return global_volume_threshold
-    data = process.stdout
-    count = len(data) // 2
-    shorts = struct.unpack(f"{count}h", data)
-    levels = sorted(abs(x) for x in shorts)
-    floor = levels[int(len(levels) * 0.95)] if levels else 0
-    new_threshold = max(300, int(floor * 2.5))
-    log(f"✅ Calibration complete! Noise floor: {int(floor)}. Threshold locked at: {new_threshold}")
-    return new_threshold
+    else:
+        process = subprocess.run(
+            ["arecord", "-D", "pulse", "-d", "1.5", "-f", "S16_LE", "-r", "16000", "-t", "raw"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if process.returncode != 0 or len(process.stdout) < 2:
+            log(f"⚠️ Calibration recording failed or was empty; keeping threshold {global_volume_threshold}.")
+            return global_volume_threshold
+        data = process.stdout
+    if len(data) < 2:
+        raise AudioSourceUnavailable("calibration sample has no PCM frames")
+    return calibrated_threshold(data, global_volume_threshold, log)
 
 
 def capture_audio_sample(file_path, duration=12):
@@ -377,6 +392,11 @@ def setup_mqtt_discovery():
         "title": {"name": "Vinyl Title", "icon": "mdi:music-circle", "template": "{{ value_json.title }}"},
         "album_art": {"name": "Vinyl Album Art", "icon": "mdi:image-album", "template": "{{ value_json.album_art }}"}
     }
+    if FOCUSED_PLAYBACK_ENABLED:
+        sensors["source_state"] = {
+            "name": "Vinyl Source State", "icon": "mdi:waveform",
+            "template": "{{ value_json.source_state | default('unavailable') }}",
+        }
 
     for sensor, details in sensors.items():
         payload = {
@@ -387,6 +407,10 @@ def setup_mqtt_discovery():
             "icon": details["icon"],
             "device": device_info
         }
+        if sensor == "title":
+            payload["json_attributes_topic"] = "home/vinyl/now_playing"
+        if sensor == "source_state":
+            payload["expire_after"] = 30
         client.publish(f"homeassistant/sensor/vinyl_listener/{sensor}/config", json.dumps(payload), retain=True)
      
     button_payload = {
@@ -686,6 +710,258 @@ def handle_shutdown(signum, frame):
         pass
     sys.exit(0)
 
+
+def focused_recognition(epoch, generation, selection, threshold, delay):
+    if delay:
+        time.sleep(delay)
+    sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
+    corrected_file = None
+    try:
+        sample_start = time.monotonic()
+        if not capture_audio_sample(sample_file):
+            raise RuntimeError("recognition sample capture failed")
+        sample_end = time.monotonic()
+        if not has_sustained_music(sample_file, threshold):
+            log("Recognition deferred: sample did not contain enough sustained music.")
+            return epoch, generation, selection, sample_start, sample_end, None, None, None
+        recognition_file = sample_file
+        if SPEED_CORRECTION != 1.0:
+            corrected_file = "/share/debug_sample_corrected.wav" if DEBUG_MODE else "/tmp/sample_corrected.wav"
+            if not resample_wav(sample_file, corrected_file, SPEED_CORRECTION):
+                raise RuntimeError("speed correction failed")
+            recognition_file = corrected_file
+
+        async def identify_with_timeout():
+            return await asyncio.wait_for(identify_hybrid(recognition_file), timeout=60)
+
+        result = asyncio.run(identify_with_timeout())
+        recognized_at = datetime.now(timezone.utc).isoformat() if result else None
+        art = get_album_art(result["artist"], result["title"]) if result else None
+        return epoch, generation, selection, sample_start, sample_end, result, art, recognized_at
+    finally:
+        if not DEBUG_MODE:
+            cleanup_files([sample_file, corrected_file])
+
+
+def focused_main_loop(stop_event=None):
+    """Keep reading the network stream while recognition runs in a worker."""
+    global global_volume_threshold
+    if network_audio_source is None:
+        raise ValueError("focused playback requires network_stream audio")
+
+    stop = stop_event or threading.Event()
+    log("Focused Listener started; audio monitoring continues during recognition.")
+    if AUTO_CALIBRATE:
+        log("Focused Listener uses the configured threshold; automatic post-drop calibration is disabled.")
+
+    tracker = FocusedPlayback(network_audio_source.SAMPLE_RATE, network_audio_source.CHANNELS)
+    worker = RecognitionWorker(focused_recognition)
+    switch_state = [None]
+
+    def monitor_switch():
+        last_error = None
+        while not stop.is_set():
+            token = os.environ.get("SUPERVISOR_TOKEN", "").strip()
+            try:
+                if not token:
+                    raise ValueError("Home Assistant supervisor token is missing")
+                response = requests.get(
+                    f"http://supervisor/core/api/states/{TURNTABLE_ENTITY}",
+                    headers={"Authorization": f"Bearer {token}", "Host": "supervisor"},
+                    timeout=5,
+                )
+                response.raise_for_status()
+                body = response.json()
+                if not isinstance(body, dict):
+                    raise ValueError("turntable switch response is invalid")
+                state = body.get("state")
+                if state not in ("on", "off"):
+                    raise ValueError("turntable switch state is unavailable")
+                switch_state[0] = state == "on"
+                if last_error is not None:
+                    log("Focused Listener: turntable switch connection recovered.")
+                last_error = None
+            except (requests.RequestException, ValueError, TypeError) as error:
+                if last_error != str(error):
+                    log(f"Focused Listener: turntable switch unavailable: {error}")
+                last_error = str(error)
+                switch_state[0] = None
+            stop.wait(2)
+
+    threading.Thread(target=monitor_switch, daemon=True).start()
+    cursor = None
+    previous_switch = None
+    pending_epoch = None
+    worker_epoch = None
+    failures = 0
+    next_retry = 0.0
+    source_error = None
+    payload = None
+    source_state = "unavailable"
+    last_source_state = None
+    last_source_publish = 0.0
+
+    def publish(payload=None):
+        nonlocal last_source_state, last_source_publish
+        message = dict(now_playing_payload if payload is None else payload)
+        message["source_state"] = source_state
+        message["source_updated_at"] = datetime.now(timezone.utc).isoformat()
+        if source_state != "runout":
+            message.pop("runout_status", None)
+        if source_state != last_source_state:
+            log(f"Focused Listener: source state {source_state}.")
+        publish_now_playing(message)
+        last_source_state = source_state
+        last_source_publish = time.monotonic()
+
+    def refresh_source():
+        if source_state != last_source_state or time.monotonic() - last_source_publish >= 10:
+            publish()
+
+    def clear_title():
+        publish({"title": "Unknown Track", "artist": "Unknown Artist", "album_art": IDLE_IMAGE})
+
+    while not stop.is_set():
+        on = switch_state[0]
+        source_state = tracker.source_state if on else ("off" if on is False else "unavailable")
+        if on is not previous_switch:
+            if on is False:
+                tracker.reset()
+                cursor, pending_epoch, payload = None, None, None
+                failures = 0
+                publish({"title": "Idle", "artist": "Turntable", "album_art": IDLE_IMAGE})
+            elif on is None and previous_switch is True:
+                tracker.reset()
+                cursor, pending_epoch, payload = None, None, None
+                clear_title()
+            previous_switch = on
+        if not on:
+            refresh_source()
+            stop.wait(0.1)
+            continue
+
+        if manual_calibration_requested.is_set():
+            try:
+                global_volume_threshold = calibrate_noise_floor()
+            except AudioSourceUnavailable as error:
+                log(f"Manual calibration deferred: {error}")
+            else:
+                manual_calibration_requested.clear()
+
+        try:
+            audio, cursor = network_audio_source.read_available(cursor)
+        except AudioSourceUnavailable as error:
+            source_state = "unavailable"
+            if source_error is None:
+                log(f"Focused Listener: audio unavailable: {error}")
+                tracker.reset()
+                pending_epoch, payload = None, None
+                clear_title()
+            source_error = str(error)
+            cursor = None
+            refresh_source()
+            stop.wait(0.1)
+            continue
+        if source_error is not None:
+            log("Focused Listener: audio source recovered.")
+            source_error = None
+        selection = catalog_monitor.snapshot() if catalog_monitor else ("disabled", None)
+        now = time.monotonic()
+        events = tracker.observe(audio, now, cursor[0], selection, global_volume_threshold)
+        source_state = tracker.source_state
+        for kind, value in events:
+            if kind == "recognize":
+                pending_epoch = value
+                failures = 0
+                next_retry = 0.0
+                payload = None
+                clear_title()
+                log("Sustained audio detected; preparing recognition.")
+            elif kind == "reset":
+                log(f"Focused Listener: {value}.")
+                pending_epoch = (
+                    tracker.epoch if tracker.activity.active and selection[0] == "selected" else None
+                )
+                if not (value.startswith("extended quiet") and payload
+                        and payload.get("runout_status") == "candidate"):
+                    payload = None
+                    clear_title()
+            elif kind == "projected" and payload is not None:
+                payload = dict(payload)
+                payload.update({
+                    "title": value.title,
+                    "artist": value.artist,
+                    "metadata_kind": "projected",
+                    "projected_at": datetime.now(timezone.utc).isoformat(),
+                    "catalog_match": "projected",
+                })
+                log(f"Projected track (unconfirmed): {value.artist} - {value.title}")
+                publish(payload)
+            elif kind == "projection_stopped":
+                log(f"Projection stopped: {value}.")
+                if payload is not None and payload.get("metadata_kind") == "projected":
+                    payload = None
+                    clear_title()
+            elif kind == "runout_candidate":
+                log("Possible runout: repeating clicks near the expected side end; not confirmed.")
+                payload = dict(payload) if payload is not None else {
+                    "title": "Unknown Track", "artist": "Unknown Artist", "album_art": IDLE_IMAGE,
+                }
+                payload["runout_status"] = "candidate"
+                publish(payload)
+
+        completed = worker.poll()
+        if completed is not None:
+            result, error = completed
+            finished_epoch = worker_epoch
+            worker_epoch = None
+            if finished_epoch != tracker.epoch:
+                log("Recognition discarded: audio or Catalog selection changed.")
+            elif error is not None:
+                log(f"Recognition failed: {error}")
+                failures += 1
+                next_retry = now + 15
+            else:
+                epoch, generation, captured_selection, start, end, match, art, recognized_at = result
+                if match is None:
+                    failures += 1
+                    next_retry = now + 15
+                else:
+                    accepted, reason = tracker.complete(
+                        epoch, generation, captured_selection, match, start, end, time.monotonic()
+                    )
+                    if accepted:
+                        if SPEED_CORRECTION != 1.0 or SPEED_SEARCH:
+                            tracker.projection = None
+                            reason = "speed-adjusted recognition cannot anchor a projection"
+                        if reason:
+                            log(f"Projection unavailable: {reason}.")
+                        payload = recognition_payload(match, art, recognized_at, catalog_monitor)
+                        payload["metadata_kind"] = "recognized"
+                        publish(payload)
+                        log(f"Recognized (unconfirmed): {match['artist']} - {match['title']}")
+                        pending_epoch = None
+                        failures = 0
+                        threading.Thread(
+                            target=scrobble_track, args=(match["artist"], match["title"]), daemon=True
+                        ).start()
+                    else:
+                        log(f"Recognition discarded: {reason}.")
+                        pending_epoch = None
+            if failures >= MAX_RETRIES:
+                log("Recognition retry limit reached; waiting for a new audio event.")
+                pending_epoch = None
+
+        if pending_epoch is not None and not worker.running and now >= next_retry:
+            worker_epoch = pending_epoch
+            worker.start(
+                worker_epoch, cursor[0], selection, global_volume_threshold,
+                SAMPLE_DELAY if failures == 0 else 0,
+            )
+        refresh_source()
+        stop.wait(0.1)
+
+
 def main_loop():
     global global_volume_threshold
     log("Vinyl Listener hybrid service started. Listening for turntable...")
@@ -699,7 +975,15 @@ def main_loop():
     diagnostic_quiet_active = False
     last_track_diagnostic_time = 0.0
     last_click_diagnostic_time = 0.0
-    gap_shadow = ShadowGapMonitor(log) if GAP_SHADOW_ENABLED else None
+    timing_enabled = (
+        TIMING_ASSIST_ENABLED and catalog_monitor is not None
+        and network_audio_source is not None
+        and SPEED_CORRECTION == 1.0 and not SPEED_SEARCH
+    )
+    if TIMING_ASSIST_ENABLED and not timing_enabled:
+        log("Timing assist unavailable: requires Catalog, network audio, and unmodified Shazam samples.")
+    timing_window = None
+    gap_shadow = ShadowGapMonitor(log) if GAP_SHADOW_ENABLED or timing_enabled else None
     
     while True:
         turntable_on = is_turntable_on()
@@ -727,6 +1011,7 @@ def main_loop():
                 manual_calibration_requested.clear()
 
         if not turntable_on:
+            timing_window = None
             gap_shadow = run_shadow_diagnostic(gap_shadow, "reset", log)
             in_track_lock = False
             silence_seconds = 0
@@ -736,6 +1021,7 @@ def main_loop():
             
         volume, rms = get_local_level()
         if volume is None:
+            timing_window = None
             gap_shadow = run_shadow_diagnostic(gap_shadow, "source_unavailable", log)
             diagnostic_quiet_active = False
             time.sleep(0.1)
@@ -751,8 +1037,27 @@ def main_loop():
             time.sleep(0.1)
             continue
 
+        observation_time = time.monotonic()
         if gap_shadow:
-            gap_shadow = run_shadow_diagnostic(gap_shadow, "observe", log, time.monotonic(), volume, rms)
+            gap_shadow = run_shadow_diagnostic(gap_shadow, "observe", log, observation_time, volume, rms)
+        if timing_window is not None:
+            if network_audio_source.generation() != timing_window.generation:
+                log("Timing assist: audio stream changed; timing window cleared.")
+                timing_window = None
+            elif observation_time > timing_window.latest:
+                log("Timing assist: timing window expired without a matching audio boundary.")
+                timing_window = None
+            elif in_track_lock and gap_shadow and gap_shadow.boundary_at == observation_time:
+                status, record = catalog_monitor.snapshot()
+                if boundary_matches(timing_window, status, record, network_audio_source.generation(), observation_time, True):
+                    log("Timing assist: possible audio boundary near expected track end; requesting recognition.")
+                    in_track_lock = False
+                    silence_seconds = 0
+                    diagnostic_quiet_active = False
+                    timing_window = None
+                elif status != "selected" or record != timing_window.record:
+                    log("Timing assist: Catalog selection changed; timing window cleared.")
+                    timing_window = None
         
         if in_track_lock:
             now = time.monotonic()
@@ -777,6 +1082,7 @@ def main_loop():
                             f"quiet_candidate_seconds={silence_seconds:.1f}"
                         )
                 if silence_seconds >= REQUIRED_SILENCE_SEC:
+                    timing_window = None
                     log(f"🎵 Track gap detected ({REQUIRED_SILENCE_SEC}s of silence). Arming for next song.")
                     if DEBUG_MODE:
                         log(
@@ -814,7 +1120,10 @@ def main_loop():
                 sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
                 
                 log(f"🔊 Capturing fingerprint sample to {sample_file}...")
-                
+                timing_window = None
+                selection_at_capture = catalog_monitor.snapshot() if timing_enabled else None
+                generation_at_capture = network_audio_source.generation() if timing_enabled else None
+                sample_start = time.monotonic()
                 try:
                     captured = capture_audio_sample(sample_file)
                 except AudioSourceUnavailable as error:
@@ -824,6 +1133,7 @@ def main_loop():
 
                 if not captured:
                     continue
+                sample_end = time.monotonic()
                     
                 recognition_file = sample_file
                 corrected_file = None
@@ -839,10 +1149,26 @@ def main_loop():
                 result = asyncio.run(identify_hybrid(recognition_file))
                 
                 if result:
+                    if timing_enabled:
+                        selection_now = catalog_monitor.snapshot()
+                        if selection_now != selection_at_capture:
+                            log("Timing assist unavailable: Catalog selection changed during recognition.")
+                        elif network_audio_source.generation() != generation_at_capture:
+                            log("Timing assist unavailable: audio stream changed during recognition.")
+                        else:
+                            timing_window, reason = create_window(
+                                selection_now[0], selection_now[1], result,
+                                sample_start, sample_end, time.monotonic(), generation_at_capture,
+                            )
+                            if reason:
+                                log(f"Timing assist unavailable: {reason}.")
+                            else:
+                                log("Timing assist: provisional timing window armed; audio boundary required.")
+                    recognized_at = datetime.now(timezone.utc).isoformat()
                     if DEBUG_MODE and catalog_monitor:
                         log_catalog_match(catalog_monitor, result, log)
                     art = get_album_art(result['artist'], result['title'])
-                    payload = {"title": result['title'], "artist": result['artist'], "album_art": art}
+                    payload = recognition_payload(result, art, recognized_at, catalog_monitor)
                     
                     log(f"🔥 NEW TRACK DETECTED via {result['source']}: {result['artist']} - {result['title']}")
                     publish_now_playing(payload)
@@ -886,4 +1212,7 @@ if __name__ == "__main__":
             log(f"⚠️ Catalog connection disabled: {error}.")
         else:
             catalog_monitor.start()
-    main_loop()
+    if FOCUSED_PLAYBACK_ENABLED:
+        focused_main_loop()
+    else:
+        main_loop()
