@@ -76,6 +76,9 @@ catalog_monitor = None
 # Initialize global threshold
 global_volume_threshold = MANUAL_THRESHOLD
 manual_calibration_requested = threading.Event()
+DEBUG_COMMAND_TOPIC = "home/vinyl/command/debug"
+DEBUG_STATE_TOPIC = "home/vinyl/debug/state"
+DEBUG_AVAILABILITY_TOPIC = "home/vinyl/debug/availability"
 
 class AudioSourceUnavailable(Exception):
     pass
@@ -376,15 +379,31 @@ def capture_audio_sample(file_path, duration=12, cancel_event=None):
 
 # 1. DEFINE MQTT MESSAGE CALLBACK FIRST
 def on_message(client, userdata, msg):
-    global global_volume_threshold
+    global DEBUG_MODE, GAP_SHADOW_ENABLED
     
     if msg.topic == "home/vinyl/command/calibrate":
         log("👆 Manual calibration triggered via Home Assistant!")
         manual_calibration_requested.set()
+    elif msg.topic == DEBUG_COMMAND_TOPIC:
+        if msg.payload not in (b"ON", b"OFF"):
+            log("Invalid debug switch command; expected ON or OFF.")
+            return
+        enabled = msg.payload == b"ON"
+        DEBUG_MODE = GAP_SHADOW_ENABLED = enabled
+        log(f"Debug diagnostics {'enabled' if enabled else 'disabled'}.")
+        publish_debug_state(client)
+
+
+def publish_debug_state(mqtt_client):
+    state = "ON" if DEBUG_MODE or GAP_SHADOW_ENABLED else "OFF"
+    result = mqtt_client.publish(DEBUG_STATE_TOPIC, state, retain=True)
+    if result.rc != mqtt.MQTT_ERR_SUCCESS:
+        log(f"Debug switch state publish failed (result {result.rc}); retrying on reconnect.")
 
 # 2. INITIALIZE CLIENTS
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 client.username_pw_set(MQTT_USER, MQTT_PASSWORD)
+client.will_set(DEBUG_AVAILABILITY_TOPIC, "offline", retain=True)
 client.on_message = on_message
 
 def setup_mqtt_discovery():
@@ -431,6 +450,17 @@ def setup_mqtt_discovery():
         "device": device_info
     }
     client.publish("homeassistant/button/vinyl_listener/calibrate/config", json.dumps(button_payload), retain=True)
+    switch_payload = {
+        "name": "Debug Diagnostics",
+        "unique_id": "vinyl_listener_debug_diagnostics",
+        "command_topic": DEBUG_COMMAND_TOPIC,
+        "state_topic": DEBUG_STATE_TOPIC,
+        "availability_topic": DEBUG_AVAILABILITY_TOPIC,
+        "retain": True,
+        "icon": "mdi:bug",
+        "device": device_info,
+    }
+    client.publish("homeassistant/switch/vinyl_listener/debug/config", json.dumps(switch_payload), retain=True)
 
 now_playing_payload = {"title": "Idle", "artist": "Turntable", "album_art": IDLE_IMAGE}
 
@@ -452,8 +482,15 @@ def handle_mqtt_connected(connected_client):
     result, _ = connected_client.subscribe("home/vinyl/command/calibrate")
     if result != mqtt.MQTT_ERR_SUCCESS:
         log(f"⚠️ MQTT calibration subscription failed (result {result}).")
+    result, _ = connected_client.subscribe(DEBUG_COMMAND_TOPIC)
+    if result != mqtt.MQTT_ERR_SUCCESS:
+        log(f"Debug switch subscription failed (result {result}).")
     setup_mqtt_discovery()
     publish_now_playing(now_playing_payload)
+    publish_debug_state(connected_client)
+    result = connected_client.publish(DEBUG_AVAILABILITY_TOPIC, "online", retain=True)
+    if result.rc != mqtt.MQTT_ERR_SUCCESS:
+        log(f"Debug switch availability publish failed (result {result.rc}).")
 
 
 if not MQTT_HOST:
@@ -714,6 +751,11 @@ def handle_shutdown(signum, frame):
             catalog_monitor.stop()
         if network_audio_source:
             network_audio_source.stop()
+        offline = client.publish(DEBUG_AVAILABILITY_TOPIC, "offline", retain=True)
+        if offline.rc == mqtt.MQTT_ERR_SUCCESS:
+            offline.wait_for_publish(timeout=2)
+        if offline.rc != mqtt.MQTT_ERR_SUCCESS or not offline.is_published():
+            log("Debug switch offline status could not be published.")
         client.loop_stop()
         client.disconnect()
     except Exception:
@@ -726,7 +768,8 @@ def focused_recognition(epoch, generation, selection, threshold, delay, cancel_e
         cancel_event = threading.Event()
     if cancel_event.wait(delay):
         raise RecognitionCancelled()
-    sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
+    debug_capture = DEBUG_MODE
+    sample_file = "/share/debug_sample.wav" if debug_capture else "/tmp/sample.wav"
     corrected_file = None
     try:
         sample_start = time.monotonic()
@@ -740,7 +783,7 @@ def focused_recognition(epoch, generation, selection, threshold, delay, cancel_e
             return epoch, generation, selection, sample_start, sample_end, None, None, None
         recognition_file = sample_file
         if SPEED_CORRECTION != 1.0:
-            corrected_file = "/share/debug_sample_corrected.wav" if DEBUG_MODE else "/tmp/sample_corrected.wav"
+            corrected_file = "/share/debug_sample_corrected.wav" if debug_capture else "/tmp/sample_corrected.wav"
             if not resample_wav(sample_file, corrected_file, SPEED_CORRECTION):
                 raise RuntimeError("speed correction failed")
             recognition_file = corrected_file
@@ -757,7 +800,7 @@ def focused_recognition(epoch, generation, selection, threshold, delay, cancel_e
         art = get_album_art(result["artist"], result["title"]) if result else None
         return epoch, generation, selection, sample_start, sample_end, result, art, recognized_at
     finally:
-        if not DEBUG_MODE:
+        if not debug_capture or not DEBUG_MODE:
             cleanup_files([sample_file, corrected_file])
 
 
@@ -1019,9 +1062,19 @@ def main_loop():
     if TIMING_ASSIST_ENABLED and not timing_enabled:
         log("Timing assist unavailable: requires Catalog, network audio, and unmodified Shazam samples.")
     timing_window = None
-    gap_shadow = ShadowGapMonitor(log) if GAP_SHADOW_ENABLED or timing_enabled else None
+    def shadow_log(message):
+        if GAP_SHADOW_ENABLED:
+            log(message)
+
+    gap_shadow = ShadowGapMonitor(shadow_log) if GAP_SHADOW_ENABLED or timing_enabled else None
     
     while True:
+        if gap_shadow is None and (GAP_SHADOW_ENABLED or timing_enabled):
+            gap_shadow = ShadowGapMonitor(shadow_log)
+            if in_track_lock:
+                gap_shadow = run_shadow_diagnostic(gap_shadow, "start", log)
+        elif gap_shadow is not None and not GAP_SHADOW_ENABLED and not timing_enabled:
+            gap_shadow = None
         turntable_on = is_turntable_on()
         
         if turntable_on != last_turntable_state:
@@ -1153,7 +1206,8 @@ def main_loop():
                     log(f"⏳ Track start detected. Letting the intro play for {SAMPLE_DELAY}s before sampling...")
                     time.sleep(SAMPLE_DELAY)
                     
-                sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
+                debug_capture = DEBUG_MODE
+                sample_file = "/share/debug_sample.wav" if debug_capture else "/tmp/sample.wav"
                 
                 log(f"🔊 Capturing fingerprint sample to {sample_file}...")
                 timing_window = None
@@ -1164,17 +1218,21 @@ def main_loop():
                     captured = capture_audio_sample(sample_file)
                 except AudioSourceUnavailable as error:
                     log(f"⚠️ Audio source unavailable; sample capture deferred: {error}")
+                    if not debug_capture or not DEBUG_MODE:
+                        cleanup_files([sample_file])
                     time.sleep(0.1)
                     continue
 
                 if not captured:
+                    if not debug_capture or not DEBUG_MODE:
+                        cleanup_files([sample_file])
                     continue
                 sample_end = time.monotonic()
                     
                 recognition_file = sample_file
                 corrected_file = None
                 if SPEED_CORRECTION != 1.0:
-                    corrected_file = "/share/debug_sample_corrected.wav" if DEBUG_MODE else "/tmp/sample_corrected.wav"
+                    corrected_file = "/share/debug_sample_corrected.wav" if debug_capture else "/tmp/sample_corrected.wav"
                     if resample_wav(sample_file, corrected_file, SPEED_CORRECTION):
                         recognition_file = corrected_file
                     else:
@@ -1233,7 +1291,7 @@ def main_loop():
                         log(f"Audio detected but no metadata match found (Attempt {failed_attempts}/{MAX_RETRIES}). Cooling down 15s...")
                         next_retry_time = time.time() + 15
                     
-                if not DEBUG_MODE:
+                if not debug_capture or not DEBUG_MODE:
                     cleanup_files([sample_file, corrected_file])
                     
         time.sleep(0.1)

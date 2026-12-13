@@ -54,9 +54,19 @@ configuration and its latest retained Now Playing state.
 `debug_mode` defaults to `false` in both add-on options and runtime loading.
 Normal operation does not dump provider JSON responses. Gap-shadow
 diagnostics, legacy timing assist, and focused playback are separate opt-ins,
-also off by default. Updating an existing HA app preserves its saved options:
-explicitly set `debug_mode: false` before deploying if diagnostics were
-previously enabled. Keep errors and lifecycle/state-change logs available.
+also off by default. The MQTT-discovered **Debug Diagnostics** switch controls
+verbose debug and gap-shadow diagnostics together without a restart; the last
+switch command is retained by the MQTT broker across Listener restarts. Broker
+restart persistence depends on its configuration. With no retained command,
+the existing saved options remain independent and the switch reports on if
+either is enabled; toggling it then changes both together.
+Updating an existing HA app preserves its saved options. Basic lifecycle,
+state-change and error logs remain available when the switch is off.
+
+Debug mode also retains recognition samples in `/share/debug_sample.wav` and,
+when speed correction is used, `/share/debug_sample_corrected.wav`. Turning
+debug off does not delete samples already retained; a capture in progress
+when debug is turned off is cleaned up when it finishes.
 
 Recognized MQTT messages also include `recognized_at` (UTC), the Catalog
 connection status, the comparison outcome, and the selected copy ID at
@@ -244,8 +254,9 @@ position; reliable detection of every needle drop remains unverified.
 
 ## Experimental gap shadow diagnostics
 
-Set `gap_shadow_enabled` to enable diagnostic logs; it defaults off and does
-not require `debug_mode`. After a successful recognition, the shadow monitor
+Use the Debug Diagnostics switch to enable diagnostic logs; the saved
+`gap_shadow_enabled` option also enables it at startup when no retained
+switch command exists. After a successful recognition, the shadow monitor
 uses the median of ten approximately one-second RMS observations as a
 provisional music baseline. It looks for a drop below 30% that stays below 45%
 for two seconds, then a rise to 45% held for one second. Peak clicks alone do

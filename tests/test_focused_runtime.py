@@ -44,6 +44,68 @@ def load_runtime():
 
 
 class FocusedRuntimeTests(unittest.TestCase):
+    def test_debug_switch_is_discovered_and_resubscribed_on_connect(self):
+        run = load_runtime()
+        run.client.subscribe.return_value = (0, 1)
+        run.client.publish.return_value.rc = 0
+        run.handle_mqtt_connected(run.client)
+        run.client.subscribe.assert_any_call(run.DEBUG_COMMAND_TOPIC)
+        discovery = next(
+            call for call in run.client.publish.call_args_list
+            if call.args[0] == "homeassistant/switch/vinyl_listener/debug/config"
+        )
+        payload = json.loads(discovery.args[1])
+        self.assertEqual(payload["command_topic"], run.DEBUG_COMMAND_TOPIC)
+        self.assertEqual(payload["state_topic"], run.DEBUG_STATE_TOPIC)
+        self.assertEqual(payload["availability_topic"], run.DEBUG_AVAILABILITY_TOPIC)
+        self.assertTrue(payload["retain"])
+        run.client.publish.assert_any_call(run.DEBUG_AVAILABILITY_TOPIC, "online", retain=True)
+
+    def test_debug_switch_updates_diagnostics_and_rejects_invalid_commands(self):
+        run = load_runtime()
+        client = mock.Mock()
+        client.publish.return_value.rc = 0
+        message = types.SimpleNamespace(topic=run.DEBUG_COMMAND_TOPIC, payload=b"ON")
+        with mock.patch.object(run, "log") as log:
+            run.on_message(client, None, message)
+            self.assertTrue(run.DEBUG_MODE)
+            self.assertTrue(run.GAP_SHADOW_ENABLED)
+            client.publish.assert_called_with(run.DEBUG_STATE_TOPIC, "ON", retain=True)
+            message.payload = b"invalid"
+            run.on_message(client, None, message)
+            self.assertTrue(run.DEBUG_MODE)
+            self.assertIn("Invalid debug", log.call_args_list[-1].args[0])
+            message.payload = b"OFF"
+            run.on_message(client, None, message)
+        self.assertFalse(run.DEBUG_MODE)
+        self.assertFalse(run.GAP_SHADOW_ENABLED)
+        client.publish.assert_called_with(run.DEBUG_STATE_TOPIC, "OFF", retain=True)
+
+    def test_existing_gap_setting_does_not_enable_debug_capture(self):
+        run = load_runtime()
+        run.DEBUG_MODE = False
+        run.GAP_SHADOW_ENABLED = True
+        client = mock.Mock()
+        client.publish.return_value.rc = 0
+        run.publish_debug_state(client)
+        client.publish.assert_called_once_with(run.DEBUG_STATE_TOPIC, "ON", retain=True)
+        self.assertFalse(run.DEBUG_MODE)
+
+    def test_switching_off_during_capture_cleans_up_debug_sample(self):
+        run = load_runtime()
+        run.DEBUG_MODE = True
+
+        def capture(path, **kwargs):
+            self.assertEqual(path, "/share/debug_sample.wav")
+            run.DEBUG_MODE = False
+            return True
+
+        with mock.patch.object(run, "capture_audio_sample", side_effect=capture), \
+                mock.patch.object(run, "has_sustained_music", return_value=False), \
+                mock.patch.object(run, "cleanup_files") as cleanup:
+            run.focused_recognition(1, 2, ("empty", None), 300, 0)
+        cleanup.assert_called_once_with(["/share/debug_sample.wav", None])
+
     def test_normal_recognition_omits_raw_json_until_debug_is_enabled(self):
         run = load_runtime()
         raw = {
