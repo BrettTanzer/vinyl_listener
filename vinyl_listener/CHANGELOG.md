@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.7.2] - 2026-12-13
+### Fixed
+- Qualify periodic runout clicks at both 33 1/3 and 45 RPM instead of assuming 33 1/3 RPM.
+- Merge threshold crossings within one 100 ms ringing burst before counting impulses; retain the ten-second window, periodic-chain and faster-pattern rejection gates.
+
+### Added
+- Gated candidates carry `runout_period_seconds` and an advisory `runout_speed_hint`. A possible 45-RPM pattern logs a reminder to check record speed, not a claim that the setting is wrong.
+- These fields clear when source runout ends. This is source metadata/logging, not a spoken speed alert or verified platter-speed measurement.
+
+### Deployment notes
+- Local source only until separately approved deployment. Speaker-output alignment and automatic pause/resume remain gated; the working audio path is unchanged.
+
 ## [1.7.1] - 2026-12-12
 ### Fixed
 - Return to Listening only after the existing conservative 20-second position reset, not ordinary quiet gaps; retain a source Runout candidate across extended quiet.

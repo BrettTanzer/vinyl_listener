@@ -808,6 +808,8 @@ def focused_main_loop(stop_event=None):
         message["source_updated_at"] = datetime.now(timezone.utc).isoformat()
         if source_state != "runout":
             message.pop("runout_status", None)
+            message.pop("runout_period_seconds", None)
+            message.pop("runout_speed_hint", None)
         if source_state != last_source_state:
             log(f"Focused Listener: source state {source_state}.")
         publish_now_playing(message)
@@ -908,6 +910,11 @@ def focused_main_loop(stop_event=None):
                     "title": "Unknown Track", "artist": "Unknown Artist", "album_art": IDLE_IMAGE,
                 }
                 payload["runout_status"] = "candidate"
+                payload["runout_period_seconds"] = value
+                payload["runout_speed_hint"] = "45_rpm" if value < 1.5 else "33_1_3_rpm"
+                if payload["runout_speed_hint"] == "45_rpm":
+                    log("Possible 45 RPM runout pattern; check the record speed. "
+                        "This is not a verified speed mismatch.")
                 publish(payload)
 
         completed = worker.poll()

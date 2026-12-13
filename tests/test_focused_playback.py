@@ -141,6 +141,8 @@ class FocusedPlaybackTests(unittest.TestCase):
                     samples[round((click - second) * 1000)] = 5000
             events.extend(self.observe(struct.pack("<1000h", *samples), second))
         self.assertEqual(sum(event[0] == "runout_candidate" for event in events), 1)
+        period = next(value for kind, value in events if kind == "runout_candidate")
+        self.assertAlmostEqual(period, 1.8, delta=0.02)
         self.assertTrue(any(event[0] == "projection_stopped" for event in events))
         self.assertEqual(self.tracker.source_state, "runout")
         self.observe(pcm(0, 20), 37)

@@ -136,7 +136,7 @@ class FocusedPlayback:
                     if self.click_hits >= 2 and not self.reported_runout:
                         self.reported_runout = True
                         self.source_state = "runout"
-                        events.append(("runout_candidate", None))
+                        events.append(("runout_candidate", self.clicks.period_seconds))
             else:
                 self.click_hits = 0
         return events

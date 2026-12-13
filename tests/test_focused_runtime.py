@@ -201,10 +201,28 @@ class FocusedRuntimeTests(unittest.TestCase):
         self.assertTrue(all("source_updated_at" in item for item in published))
 
     def test_source_heartbeats_preserve_runout_announcement_attribute(self):
+        for period, hint in ((1.8, "33_1_3_rpm"), (4 / 3, "45_rpm")):
+            with self.subTest(period=period):
+                self.assert_runout_publications(period, hint)
+
+    def test_source_resume_clears_runout_speed_advisory(self):
+        self.assert_runout_publications(4 / 3, "45_rpm", resume=True)
+
+    def assert_runout_publications(self, period, hint, resume=False):
         run = load_runtime()
         clock = [100.0]
         tracker = mock.Mock(source_state="runout")
-        tracker.observe.side_effect = [[("runout_candidate", None)], [], []]
+        observations = [0]
+
+        def observe(*args):
+            observations[0] += 1
+            if observations[0] == 1:
+                return [("runout_candidate", period)]
+            if resume:
+                tracker.source_state = "music"
+            return []
+
+        tracker.observe.side_effect = observe
 
         class Source:
             SAMPLE_RATE = 100
@@ -241,8 +259,17 @@ class FocusedRuntimeTests(unittest.TestCase):
                 stop.set()
                 thread.join(2)
         self.assertFalse(thread.is_alive())
-        self.assertTrue(all(item["runout_status"] == "candidate" for item in published))
-        self.assertTrue(all(item["source_state"] == "runout" for item in published))
+        candidates = published[:1] if resume else published
+        self.assertTrue(all(item["runout_status"] == "candidate" for item in candidates))
+        self.assertTrue(all(item["source_state"] == "runout" for item in candidates))
+        self.assertTrue(all(item["runout_period_seconds"] == period for item in candidates))
+        self.assertTrue(all(item["runout_speed_hint"] == hint for item in candidates))
+        if resume:
+            for item in published[1:]:
+                self.assertEqual(item["source_state"], "music")
+                self.assertNotIn("runout_status", item)
+                self.assertNotIn("runout_period_seconds", item)
+                self.assertNotIn("runout_speed_hint", item)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # Vinyl Listener
 Vinyl Listener for Home Assistant A high-precision vinyl identification app.
 
-The consolidated `main` source is 1.7.1. Experimental branch tips are
+The consolidated `main` source is 1.7.2. Experimental branch tips are
 preserved under `archive/2026-12-12/` tags; `main` is the development and
 deployment source.
 
@@ -156,8 +156,12 @@ quiet/resumption and receiver artwork transitions still need live testing.
 Near the estimated end of the last track, repeated approximately 1.8-second
 clicks during quiet audio can publish a `runout_status` of `candidate` on the
 title sensor. This is not confirmed runout, and it does not stop or change
-playback. Other speeds, click-free runout, quiet music, and the sample-start
-offset have not been validated on this setup. No fixed HomeView delay is
+playback. Local 1.7.2 also supports the approximately 1.33-second period at
+45 RPM and merges crossings within a 100 ms ringing burst into one impulse.
+It retains the ten-second window, side-end/relative-level gates, consecutive
+checks and faster-pattern rejection. Other speeds, click-free runout, quiet
+music, and the sample-start offset have not been validated on this setup.
+No fixed HomeView delay is
 applied. Enable the mode only as part of an approved deployment and prepared
 end-to-end test.
 
@@ -167,6 +171,15 @@ runout persists, so they do not create a fresh announcement edge. Returning
 music clears it. The automation remains guarded by turntable-on, manual
 pause off, and the HomeView player playing; no second announcement mechanism
 is added to the Listener.
+
+Local 1.7.2 adds `runout_period_seconds` (average spacing in the qualifying
+chain) and an advisory `runout_speed_hint` (`33_1_3_rpm` or `45_rpm`) to gated
+candidates. A possible 45-RPM pattern logs a reminder to check record speed.
+Neither field proves platter speed or says that a valid 45-RPM record is
+being played incorrectly. They persist through candidate heartbeats and clear
+on music/off/unavailable source states. This is metadata/logging, not a new
+spoken speed alert; expected physical-record speed and UI wiring are not
+implemented.
 
 On 2026-12-12, the deployed Listener reported one runout candidate during
 the Bette Midler retest. Offline replay at 44.1 kHz stereo reproduced the
@@ -183,6 +196,14 @@ alignment remains unresolved. Five seconds of delivered speaker runout before
 automatic pause, followed by automatic next-side resume, is requested but not
 implemented. Manual pause must remain authoritative. Do not enable a
 source-event timer as a substitute for that missing output alignment.
+
+On 2026-12-13, separately approved 60-second source captures confirmed that
+the old qualifier rejected a 45-RPM runout pattern and intermittently rejected
+33-RPM runout because ringing was counted as extra impulses. Local 1.7.2
+qualifies both recordings on every check after its unchanged ten-second
+warm-up. Full saved Listener replay preserves the original single runout
+event, and 84 Listener tests pass. These are offline source validations;
+the correction is not yet deployed and speaker timing remains unverified.
 
 ## Legacy experimental timing-assisted recognition
 
