@@ -10,7 +10,7 @@ This is Brett's fork (BrettTanzer/vinyl_listener, upstream Thrasher2020/vinyl_li
 - Run the full test suite and update the Catalog PLAN.md checkboxes and Session log. Commit and push only with Brett's approval.
 
 ## Key facts
-- main is the consolidated 1.7.0 deployment source; debug, gap-shadow, legacy timing assist and focused playback default off.
+- main is the consolidated deployment source; read the version from vinyl_listener/config.yaml. Debug, gap-shadow, legacy timing assist and focused playback default off.
 - Older branch tips are preserved in archive/2026-12-12 tags. Inspect actual Git state before changing it; do not assume an archived branch is active.
 - A2D2 stream: http://192.168.4.33:8001/listen
 - Identification: turntable on, detect audio/gaps, wait ~5 s, capture ~12 s, Shazam (optional AudD/ACRCloud fallback), publish via MQTT.

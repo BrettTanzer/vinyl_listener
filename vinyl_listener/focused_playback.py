@@ -110,6 +110,8 @@ class FocusedPlayback:
             self.epoch += 1
             self.projection = None
             self.baseline = None
+            if self.source_state != "runout":
+                self.source_state = "listening"
             events.append(("reset", "extended quiet; needle position is unknown"))
         if self.activity.active and self.baseline and rms >= self.baseline * 0.5:
             self.baseline = self.baseline * 0.95 + rms * 0.05

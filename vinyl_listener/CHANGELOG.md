@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.1] - 2026-12-12
+### Fixed
+- Return to Listening only after the existing conservative 20-second position reset, not ordinary quiet gaps; retain a source Runout candidate across extended quiet.
+- The matching metadata proxy 1.3.3 retains track/album metadata through quiet gaps and source runout, rather than displaying Listening before speaker-output timing is known.
+
 ## [1.7.0] - 2026-12-12
 ### Added
 - Opt-in focused network-audio monitoring during recognition, Catalog-timed track projection, and independent source activity.

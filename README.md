@@ -1,7 +1,7 @@
 # Vinyl Listener
 Vinyl Listener for Home Assistant A high-precision vinyl identification app.
 
-The consolidated `main` baseline is 1.7.0. Experimental branch tips are
+The consolidated `main` source is 1.7.1. Experimental branch tips are
 preserved under `archive/2026-12-12/` tags; `main` is the development and
 deployment source.
 
@@ -137,6 +137,12 @@ the physical needle position. Five seconds below the absolute activity gate
 or 30% of the music baseline changes the display state to `quiet`. Two
 seconds of returning activity restore `music`. This display hold does not
 shorten the existing 20-second position reset or stop playback.
+
+Ordinary `quiet` gaps retain the track/album display in the metadata proxy.
+After the existing 20-second quiet reset loses needle position, the source
+returns to `listening` unless it is already in `runout`. This is the approved
+conservative needle-lift proxy, not a physical lift sensor: a sufficiently
+long silent passage can still reset position.
 
 Source state is refreshed every 10 seconds, without changing recognition
 or projection timestamps. The source sensor expires after 30 seconds without

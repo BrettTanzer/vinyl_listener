@@ -112,6 +112,17 @@ class FocusedPlaybackTests(unittest.TestCase):
         self.observe(pcm(500), 9)
         self.assertEqual(self.tracker.source_state, "music")
 
+    def test_extended_quiet_returns_to_listening_only_after_position_reset(self):
+        self.start()
+        self.tracker.complete(1, 1, self.selection, recognition(), 2, 14, 15)
+        self.observe(pcm(0, 19), 34)
+        self.assertEqual(self.tracker.source_state, "quiet")
+        self.assertIsNotNone(self.tracker.projection)
+        events = self.observe(pcm(0), 35)
+        self.assertIn(("reset", "extended quiet; needle position is unknown"), events)
+        self.assertEqual(self.tracker.source_state, "listening")
+        self.assertIsNone(self.tracker.projection)
+
     def test_periodic_clicks_are_only_a_candidate_near_end(self):
         self.selection[1]["discs"][0]["sides"][0]["tracks"] = [
             {"track_id": "a1", "position": 1, "title": "Do You Want to Dance?",
