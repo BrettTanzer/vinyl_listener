@@ -81,6 +81,10 @@ class AudioSourceUnavailable(Exception):
     pass
 
 
+class RecognitionCancelled(Exception):
+    pass
+
+
 class NetworkAudioSource:
     SAMPLE_RATE = 44100
     CHANNELS = 2
@@ -195,12 +199,14 @@ class NetworkAudioSource:
             if not self._stop_event.is_set():
                 self._stop_event.wait(2)
 
-    def _wait_for_frames(self, start_frame, frame_count, generation, timeout):
+    def _wait_for_frames(self, start_frame, frame_count, generation, timeout, cancel_event=None):
         end_frame = start_frame + frame_count
         deadline = time.monotonic() + timeout
 
         with self._condition:
             while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RecognitionCancelled()
                 if generation != self._generation:
                     raise AudioSourceUnavailable("stream reconnected during audio read")
                 if start_frame < self._base_frame:
@@ -215,7 +221,7 @@ class NetworkAudioSource:
                 if remaining <= 0:
                     self._set_unavailable("timed out waiting for live audio")
                     raise AudioSourceUnavailable("timed out waiting for live audio")
-                self._condition.wait(remaining)
+                self._condition.wait(min(remaining, 0.1) if cancel_event is not None else remaining)
 
     def read_latest(self, duration):
         frame_count = int(self.SAMPLE_RATE * duration)
@@ -244,17 +250,19 @@ class NetworkAudioSource:
             start_frame, frame_count, generation, max(0, deadline - time.monotonic())
         )
 
-    def read_next(self, duration):
+    def read_next(self, duration, cancel_event=None):
         frame_count = int(self.SAMPLE_RATE * duration)
         with self._condition:
             start_frame = self._next_frame
             generation = self._generation
         return self._wait_for_frames(
-            start_frame, frame_count, generation, duration + self.READ_TIMEOUT
+            start_frame, frame_count, generation, duration + self.READ_TIMEOUT, cancel_event
         )
 
-    def write_sample(self, file_path, duration):
-        pcm = self.read_next(duration)
+    def write_sample(self, file_path, duration, cancel_event=None):
+        pcm = self.read_next(duration, cancel_event)
+        if cancel_event is not None and cancel_event.is_set():
+            raise RecognitionCancelled()
         with wave.open(file_path, "wb") as sample:
             sample.setnchannels(self.CHANNELS)
             sample.setsampwidth(self.SAMPLE_WIDTH)
@@ -353,11 +361,13 @@ def calibrate_noise_floor():
     return calibrated_threshold(data, global_volume_threshold, log)
 
 
-def capture_audio_sample(file_path, duration=12):
+def capture_audio_sample(file_path, duration=12, cancel_event=None):
     if network_audio_source:
-        network_audio_source.write_sample(file_path, duration)
+        network_audio_source.write_sample(file_path, duration, cancel_event)
         return True
 
+    if cancel_event is not None:
+        raise ValueError("cancellable capture requires network audio")
     process = subprocess.run(
         ["arecord", "-D", "pulse", "-d", str(duration), "-f", "cd", file_path],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
@@ -711,16 +721,20 @@ def handle_shutdown(signum, frame):
     sys.exit(0)
 
 
-def focused_recognition(epoch, generation, selection, threshold, delay):
-    if delay:
-        time.sleep(delay)
+def focused_recognition(epoch, generation, selection, threshold, delay, cancel_event=None):
+    if cancel_event is None:
+        cancel_event = threading.Event()
+    if cancel_event.wait(delay):
+        raise RecognitionCancelled()
     sample_file = "/share/debug_sample.wav" if DEBUG_MODE else "/tmp/sample.wav"
     corrected_file = None
     try:
         sample_start = time.monotonic()
-        if not capture_audio_sample(sample_file):
+        if not capture_audio_sample(sample_file, cancel_event=cancel_event):
             raise RuntimeError("recognition sample capture failed")
         sample_end = time.monotonic()
+        if cancel_event.is_set():
+            raise RecognitionCancelled()
         if not has_sustained_music(sample_file, threshold):
             log("Recognition deferred: sample did not contain enough sustained music.")
             return epoch, generation, selection, sample_start, sample_end, None, None, None
@@ -734,7 +748,11 @@ def focused_recognition(epoch, generation, selection, threshold, delay):
         async def identify_with_timeout():
             return await asyncio.wait_for(identify_hybrid(recognition_file), timeout=60)
 
+        if cancel_event.is_set():
+            raise RecognitionCancelled()
         result = asyncio.run(identify_with_timeout())
+        if cancel_event.is_set():
+            raise RecognitionCancelled()
         recognized_at = datetime.now(timezone.utc).isoformat() if result else None
         art = get_album_art(result["artist"], result["title"]) if result else None
         return epoch, generation, selection, sample_start, sample_end, result, art, recognized_at
@@ -793,6 +811,7 @@ def focused_main_loop(stop_event=None):
     previous_switch = None
     pending_epoch = None
     worker_epoch = None
+    recognition_cancel = None
     failures = 0
     next_retry = 0.0
     source_error = None
@@ -917,11 +936,19 @@ def focused_main_loop(stop_event=None):
                         "This is not a verified speed mismatch.")
                 publish(payload)
 
+        if source_state == "runout":
+            pending_epoch = None
+            if recognition_cancel is not None and not recognition_cancel.is_set():
+                recognition_cancel.set()
+                worker_epoch = None
+                log("Recognition cancelled: source is in runout.")
+
         completed = worker.poll()
         if completed is not None:
             result, error = completed
             finished_epoch = worker_epoch
             worker_epoch = None
+            recognition_cancel = None
             if finished_epoch != tracker.epoch:
                 log("Recognition discarded: audio or Catalog selection changed.")
             elif error is not None:
@@ -959,11 +986,13 @@ def focused_main_loop(stop_event=None):
                 log("Recognition retry limit reached; waiting for a new audio event.")
                 pending_epoch = None
 
-        if pending_epoch is not None and not worker.running and now >= next_retry:
+        if (source_state != "runout" and pending_epoch is not None
+                and not worker.running and now >= next_retry):
             worker_epoch = pending_epoch
+            recognition_cancel = threading.Event()
             worker.start(
                 worker_epoch, cursor[0], selection, global_volume_threshold,
-                SAMPLE_DELAY if failures == 0 else 0,
+                SAMPLE_DELAY if failures == 0 else 0, recognition_cancel,
             )
         refresh_source()
         stop.wait(0.1)

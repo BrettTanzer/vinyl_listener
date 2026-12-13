@@ -172,6 +172,13 @@ music clears it. The automation remains guarded by turntable-on, manual
 pause off, and the HomeView player playing; no second announcement mechanism
 is added to the Listener.
 
+The local runout recognition change cancels an active network sample capture
+and blocks new recognition while the source reports `runout`, without stopping
+source monitoring. Returning music can request recognition again. A provider
+request already in progress cannot necessarily be interrupted; its result is
+discarded and it can delay the next recognition. This change is not deployed
+or live-tested.
+
 Local 1.7.2 adds `runout_period_seconds` (average spacing in the qualifying
 chain) and an advisory `runout_speed_hint` (`33_1_3_rpm` or `45_rpm`) to gated
 candidates. A possible 45-RPM pattern logs a reminder to check record speed.

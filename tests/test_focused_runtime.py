@@ -89,6 +89,21 @@ class FocusedRuntimeTests(unittest.TestCase):
         self.assertIsNone(result[5])
         identify.assert_not_called()
 
+    def test_cancelled_capture_does_not_call_recognition_provider(self):
+        run = load_runtime()
+        cancel = threading.Event()
+
+        def capture(*args, **kwargs):
+            cancel.set()
+            return True
+
+        with mock.patch.object(run, "capture_audio_sample", side_effect=capture), \
+                mock.patch.object(run, "identify_hybrid") as identify, \
+                mock.patch.object(run, "cleanup_files"):
+            with self.assertRaises(run.RecognitionCancelled):
+                run.focused_recognition(1, 2, ("empty", None), 300, 0, cancel)
+        identify.assert_not_called()
+
     def test_loop_publishes_recognition_then_estimated_next_track(self):
         run = load_runtime()
         selected = record()
@@ -108,7 +123,7 @@ class FocusedRuntimeTests(unittest.TestCase):
                 self.running = False
                 self.result = None
 
-            def start(self, epoch, generation, snapshot, threshold, delay):
+            def start(self, epoch, generation, snapshot, threshold, delay, cancel_event):
                 self.running = True
                 start = time.monotonic() - 0.02
                 matched = {**recognition(), "shazam_offset_seconds": 4.0}
@@ -151,6 +166,99 @@ class FocusedRuntimeTests(unittest.TestCase):
         self.assertIn("projected_at", projected)
         self.assertEqual(projected["source_state"], "music")
         self.assertIn("source_updated_at", projected)
+
+    def test_runout_cancels_capture_and_music_rearms_recognition(self):
+        run = load_runtime()
+        stop = threading.Event()
+        tracker = mock.Mock(source_state="music", epoch=1)
+        tracker.activity.active = True
+        observations = [0]
+
+        def observe(*args):
+            observations[0] += 1
+            if observations[0] == 1:
+                return [("recognize", 1)]
+            if observations[0] == 2:
+                tracker.source_state = "runout"
+                return [("runout_candidate", 1.8)]
+            if observations[0] == 3:
+                return [("reset", "Catalog selection changed")]
+            tracker.source_state = "music"
+            tracker.epoch = 2
+            return [("recognize", 2)]
+
+        tracker.observe.side_effect = observe
+
+        class Source:
+            SAMPLE_RATE = 100
+            CHANNELS = 1
+
+            def read_available(self, cursor):
+                return b"", (1, 1)
+
+        class Worker:
+            def __init__(self, _recognize):
+                self.running = False
+                self.starts = []
+
+            def start(self, *args):
+                self.running = True
+                self.starts.append(args)
+                if len(self.starts) == 2:
+                    stop.set()
+
+            def poll(self):
+                if self.running and self.starts[-1][-1].is_set():
+                    self.running = False
+                    return None, run.RecognitionCancelled()
+                return None
+
+        run.network_audio_source = Source()
+        run.catalog_monitor = mock.Mock(snapshot=lambda: ("selected", {}))
+        worker = Worker(None)
+        with mock.patch.object(run, "FocusedPlayback", return_value=tracker), \
+                mock.patch.object(run, "RecognitionWorker", return_value=worker), \
+                mock.patch.object(run, "publish_now_playing"), \
+                mock.patch.dict("os.environ", {"SUPERVISOR_TOKEN": "test-token"}):
+            thread = threading.Thread(target=run.focused_main_loop, args=(stop,))
+            thread.start()
+            try:
+                self.assertTrue(stop.wait(5), "recognition did not rearm on music")
+            finally:
+                stop.set()
+                thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(worker.starts), 2)
+        self.assertTrue(worker.starts[0][-1].is_set())
+        self.assertFalse(worker.starts[1][-1].is_set())
+        self.assertGreaterEqual(observations[0], 4)
+
+    def test_capture_wait_is_cancelled_without_writing_sample(self):
+        run = load_runtime()
+        source = run.NetworkAudioSource.__new__(run.NetworkAudioSource)
+        source._condition = threading.Condition()
+        source._next_frame = 0
+        source._generation = 1
+        source._base_frame = 0
+        source._available = True
+        source._generation_start_frame = 0
+        cancel = threading.Event()
+        errors = []
+
+        def capture():
+            try:
+                source.write_sample("unused.wav", 12, cancel)
+            except run.RecognitionCancelled as error:
+                errors.append(error)
+
+        with mock.patch.object(run.wave, "open") as open_sample:
+            thread = threading.Thread(target=capture)
+            thread.start()
+            cancel.set()
+            thread.join(1)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
+        open_sample.assert_not_called()
 
     def test_loop_reports_quiet_resume_and_stream_loss(self):
         run = load_runtime()
