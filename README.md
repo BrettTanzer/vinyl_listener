@@ -1,7 +1,7 @@
 # Vinyl Listener
 Vinyl Listener for Home Assistant A high-precision vinyl identification app.
 
-The consolidated `main` source is 1.7.2. Experimental branch tips are
+The consolidated `main` source is 1.7.8. Experimental branch tips are
 preserved under `archive/2026-12-12/` tags; `main` is the development and
 deployment source.
 
@@ -111,11 +111,11 @@ identification, track transitions, pressing refinement, or audio playback.
 When Shazam supplies an ISRC stored on a Catalog track, that recording
 identifier takes precedence over display-title differences. Otherwise an
 explicit provider title suffix such as `(Session 1)` identifies the
-corresponding duplicate occurrence as Probable only. It does not anchor
-physical timing or project transitions. Unqualified duplicates remain
-ambiguous, and all projection still requires an exact/ISRC track match, a
-valid offset, and duration.
-For a unique possible match, debug logs also show the available verified,
+corresponding duplicate occurrence as Probable. That narrow form may anchor
+provisional same-side timing, with `timing_anchor_match: probable` preserving
+the uncertainty. Unqualified duplicates remain ambiguous and cannot project;
+all projection still requires a match, valid offset, and duration.
+For a possible or probable match, debug logs also show the available verified,
 catalog, or printed duration (in that order). This reference is not an
 estimate of current position or end time, and is not reported for ambiguous
 matches.
@@ -125,8 +125,8 @@ matches.
 `focused_playback_enabled` defaults off, preserving the existing Listener.
 When enabled, it requires `network_stream`; Catalog must also be enabled and
 a copy selected for track projections. The selected copy must have a unique
-possible match and usable durations. Missing or ambiguous data leaves the
-identified title without inventing a position.
+possible or provider-qualified probable match and usable durations. Missing
+or ambiguous data leaves the identified title without inventing a position.
 
 The network stream is monitored while recognition runs in a separate worker.
 Two seconds of sustained audio start recognition; a mostly quiet sample is

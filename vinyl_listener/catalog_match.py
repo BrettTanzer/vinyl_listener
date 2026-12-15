@@ -221,7 +221,7 @@ def log_catalog_match(monitor, result, log):
     elif outcome == "probable":
         log(
             "Catalog tracklist: provider qualifier identifies a probable duplicate "
-            "occurrence; physical timing remains unanchored."
+            "occurrence; timing is provisional."
         )
     elif outcome == "ambiguous":
         log("Catalog tracklist: recognized metadata matches multiple tracks; unresolved.")

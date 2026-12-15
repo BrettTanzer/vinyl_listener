@@ -1041,6 +1041,8 @@ def focused_main_loop(stop_event=None):
                             log(f"Projection unavailable: {reason}.")
                         payload = recognition_payload(match, art, recognized_at, catalog_monitor)
                         payload["metadata_kind"] = "recognized"
+                        if payload.get("catalog_match") in ("possible", "probable"):
+                            payload["timing_anchor_match"] = payload["catalog_match"]
                         if isinstance(match.get("shazam_offset_seconds"), (int, float)):
                             payload["shazam_offset_seconds"] = match["shazam_offset_seconds"]
                         if tracker.projection is not None:

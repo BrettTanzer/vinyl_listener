@@ -44,7 +44,7 @@ def create_window(status, record, result, sample_start, sample_end, now, generat
         result.get("artist"),
         result.get("isrc"),
     )
-    if outcome != "possible":
+    if outcome not in ("possible", "probable"):
         return None, f"Catalog track match is {outcome}"
     duration_status, duration_ms, _ = _duration_hint(match[4])
     if duration_status != "available":

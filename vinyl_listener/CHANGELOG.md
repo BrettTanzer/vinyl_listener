@@ -1,8 +1,14 @@
 # Changelog
 
+## [1.7.8] - 2026-12-14
+### Changed
+- Allow an explicit provider `(Session N)` qualifier to anchor provisional same-side projection to the Nth duplicate occurrence.
+- Preserve `timing_anchor_match: probable` so the timing remains visibly distinguished from exact/ISRC evidence.
+- Continue blocking unqualified duplicate titles and ambiguous matches from projection.
+
 ## [1.7.7] - 2026-12-14
 ### Fixed
-- Keep provider `(Session N)` duplicate matches as Probable, without anchoring physical timing or projecting transitions.
+- Keep provider `(Session N)` duplicate matches as Probable and publish their uncertainty explicitly.
 - Publish provisional track duration, position, source, and Shazam offset for exact timing diagnostics.
 
 ## [1.7.6] - 2026-12-14

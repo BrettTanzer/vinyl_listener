@@ -91,6 +91,25 @@ class TimingAssistTests(unittest.TestCase):
                 self.assertIsNone(window)
                 self.assertTrue(reason)
 
+    def test_provider_ordinal_can_arm_probable_duplicate_timing(self):
+        record = selected_record()
+        record["discs"][0]["sides"][0]["tracks"].append({
+            "track_id": "a3",
+            "position": 3,
+            "title": "Do You Want To Dance?",
+            "artists": [],
+            "catalog_duration_ms": 176000,
+        })
+        result = {
+            **recognition(),
+            "title": "Do You Want To Dance? (Session 1)",
+        }
+
+        window, reason = create_window("selected", record, result, 1000, 1012, 1013, 4)
+
+        self.assertIsNone(reason)
+        self.assertIsNotNone(window)
+
 
 if __name__ == "__main__":
     unittest.main()
