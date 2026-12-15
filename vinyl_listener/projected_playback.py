@@ -126,6 +126,9 @@ def create_projection(status, record, result, sample_start, sample_end, now, gen
         isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
         for value in (sample_start, sample_end, now)
     ) and sample_start <= sample_end <= now
+    if offset is None:
+        result = {**result, "shazam_offset_seconds": 0.0}
+        offset = 0.0
     if (
         valid_timing and isinstance(offset, (int, float)) and not isinstance(offset, bool)
         and -(sample_end - sample_start) <= offset < 0

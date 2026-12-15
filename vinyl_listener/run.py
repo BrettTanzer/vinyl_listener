@@ -1056,6 +1056,8 @@ def focused_main_loop(stop_event=None):
                         if isinstance(match.get("shazam_offset_seconds"), (int, float)):
                             payload["shazam_offset_seconds"] = match["shazam_offset_seconds"]
                         if tracker.projection is not None:
+                            if match.get("shazam_offset_seconds") is None:
+                                payload["timing_offset_assumed"] = True
                             completed_at = time.monotonic()
                             timing = tracker.projection.timing_at(completed_at)
                             if timing is not None:

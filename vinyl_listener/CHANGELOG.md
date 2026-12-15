@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.13] - 2026-12-14
+### Changed
+- Start provisional projection immediately from the first recognized Catalog track even when Shazam omits an offset, using sample start as the clearly marked fallback.
+- Re-anchor or replace that projection after the single 5-second confirmation if newer recognition disagrees.
+
 ## [1.7.12] - 2026-12-14
 ### Changed
 - Shorten focused recognition samples from 12 seconds to 8 seconds so projected transitions are confirmed sooner.

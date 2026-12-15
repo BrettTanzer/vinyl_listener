@@ -88,6 +88,19 @@ class ProjectedPlaybackTests(unittest.TestCase):
         self.assertIsNone(reason)
         self.assertAlmostEqual(event.starts_at, 107.413)
 
+    def test_missing_offset_optimistically_anchors_at_sample_start(self):
+        selected = record()
+        result = recognition()
+        result.pop("shazam_offset_seconds")
+
+        state, reason = projection(selected, result)
+
+        self.assertIsNone(reason)
+        self.assertEqual(state.advance("selected", selected, 4, 1175.99), (None, None))
+        event, reason = state.advance("selected", selected, 4, 1176.02)
+        self.assertIsNone(reason)
+        self.assertEqual(event.title, "Chapel of Love")
+
     def test_provider_session_ordinal_anchors_a_probable_duplicate(self):
         selected = record()
         selected["discs"][0]["sides"][0]["tracks"].append({
@@ -192,7 +205,7 @@ class ProjectedPlaybackTests(unittest.TestCase):
         selected = record()
         for result, now in (
             ({**recognition(), "shazam_offset_seconds": -12.01}, 1013),
-            ({**recognition(), "shazam_offset_seconds": None}, 1013),
+            ({**recognition(), "shazam_offset_seconds": "unknown"}, 1013),
             (recognition(), 1200),
         ):
             with self.subTest(result=result, now=now):

@@ -114,7 +114,9 @@ explicit provider title suffix such as `(Session 1)` identifies the
 corresponding duplicate occurrence as Probable. That narrow form may anchor
 provisional same-side timing, with `timing_anchor_match: probable` preserving
 the uncertainty. Unqualified duplicates remain ambiguous and cannot project;
-all projection still requires a match, valid offset, and duration.
+all projection still requires a match and duration. If the provider omits an
+offset, projection begins at the sample start and records
+`timing_offset_assumed: true`; a later confirmation can replace that anchor.
 For a possible or probable match, debug logs also show the available verified,
 catalog, or printed duration (in that order). This reference is not an
 estimate of current position or end time, and is not reported for ambiguous
@@ -143,8 +145,9 @@ the provisional position with fresher evidence. A projected transition also
 gets one confirmation attempt. The metadata proxy displays
 recognized and projected titles without certainty labels; provenance remains
 available internally. A negative Shazam offset no larger in magnitude than
-the sample duration is treated as zero for projection; missing or more
-negative offsets do not establish a position.
+the sample duration is treated as zero for projection. A missing offset also
+uses zero optimistically and is marked as assumed; offsets more negative than
+the sample duration still do not establish a position.
 The code invalidates projections when the selection or audio stream changes,
 and does not move to the next side. An audio resumption after a quiet gap
 away from the expected transition requests a fresh identification. A gap
