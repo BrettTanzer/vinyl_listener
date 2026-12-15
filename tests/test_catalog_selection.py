@@ -28,6 +28,14 @@ class SelectionHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(self.server.body)
 
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length)
+        self.server.requests.append((self.path, self.headers.get("Authorization"), body))
+        self.send_response(self.server.status)
+        self.end_headers()
+        self.wfile.write(self.server.match_body)
+
     def log_message(self, format, *args):
         pass
 
@@ -37,6 +45,7 @@ class CatalogSelectionTests(unittest.TestCase):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), SelectionHandler)
         self.server.status = 200
         self.server.body = b'{"record": null}'
+        self.server.match_body = b'{"status": "unresolved", "record": null, "matching_vinyl_ids": []}'
         self.server.requests = []
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
@@ -101,6 +110,37 @@ class CatalogSelectionTests(unittest.TestCase):
             finally:
                 monitor.stop()
         self.assertFalse(monitor._thread.is_alive())
+
+    def test_recognition_resolution_becomes_authoritative_after_match(self):
+        record = {"copy": {"vinyl_id": "VINYL-0003"}, "discs": []}
+        self.server.match_body = json.dumps(
+            {
+                "status": "exact",
+                "record": record,
+                "matching_vinyl_ids": ["VINYL-0003"],
+            }
+        ).encode()
+        with patch.object(catalog_selection, "MATCH_URL", self.url):
+            resolved = self.monitor.resolve("Billy Joel", "Travellin' Prayer")
+        self.assertEqual(resolved, record)
+        self.assertEqual(self.monitor.snapshot(), ("selected", record))
+        request_path, header, body = self.server.requests[-1]
+        self.assertEqual(request_path, "/api/playback/selection")
+        self.assertEqual(header, f"Bearer {TEST_KEY}")
+        self.assertEqual(
+            json.loads(body),
+            {"artist": "Billy Joel", "title": "Travellin' Prayer"},
+        )
+
+    def test_unresolved_recognition_disables_stale_manual_selection(self):
+        manual = {"copy": {"vinyl_id": "VINYL-0002"}, "discs": []}
+        self.server.body = json.dumps({"record": manual}).encode()
+        with patch.object(catalog_selection, "SELECTION_URL", self.url), \
+                patch.object(catalog_selection, "MATCH_URL", self.url):
+            self.monitor.refresh()
+            self.assertEqual(self.monitor.snapshot(), ("selected", manual))
+            self.assertIsNone(self.monitor.resolve("Billy Joel", "Travellin' Prayer"))
+            self.assertEqual(self.monitor.snapshot(), ("unresolved", None))
 
 
 if __name__ == "__main__":

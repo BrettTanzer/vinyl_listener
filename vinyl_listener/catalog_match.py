@@ -103,6 +103,19 @@ def recognition_payload(result, artwork, recognized_at, monitor):
     if status == "selected":
         outcome, _ = match_catalog_track(record, result["title"], result["artist"])
         payload["catalog_match"] = outcome
+        album = record.get("album") if isinstance(record, dict) else None
+        if isinstance(album, dict):
+            payload["album"] = album.get("title")
+            images = album.get("images")
+            if isinstance(images, list):
+                for image in images:
+                    if (
+                        isinstance(image, dict)
+                        and image.get("is_primary")
+                        and isinstance(image.get("external_url"), str)
+                    ):
+                        payload["album_art"] = image["external_url"]
+                        break
         if isinstance(record, dict) and isinstance(record.get("copy"), dict):
             payload["catalog_copy_id"] = record["copy"].get("vinyl_id")
     return payload

@@ -10,6 +10,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 
 SELECTION_URL = "http://local-vinyl-catalog:8099/api/playback/selection"
+MATCH_URL = "http://local-vinyl-catalog:8099/api/playback/recognition-match"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 POLL_SECONDS = 15
 REQUEST_TIMEOUT = 3
@@ -37,10 +38,67 @@ class CatalogSelectionMonitor:
         self._status = "connecting"
         self._record = None
         self._message = None
+        self._recognized_record = None
+        self._has_recognition = False
 
     def snapshot(self):
         with self._lock:
+            if self._has_recognition:
+                status = "selected" if self._recognized_record is not None else "unresolved"
+                return status, deepcopy(self._recognized_record)
             return self._status, deepcopy(self._record)
+
+    def resolve(self, artist, title):
+        body = json.dumps({"artist": artist, "title": title}).encode("utf-8")
+        request = Request(
+            MATCH_URL,
+            headers={
+                "Authorization": f"Bearer {self._api_key}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+            data=body,
+            method="POST",
+        )
+        try:
+            with self._opener.open(request, timeout=REQUEST_TIMEOUT) as response:
+                response_body = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(response_body) > MAX_RESPONSE_BYTES:
+                raise CatalogConnectionError("response too large")
+            data = json.loads(response_body)
+            status = data.get("status") if isinstance(data, dict) else None
+            record = data.get("record") if isinstance(data, dict) else None
+            if status not in ("exact", "ambiguous", "unresolved"):
+                raise CatalogConnectionError("invalid response")
+            if status == "exact" and (
+                not isinstance(record, dict)
+                or not isinstance(record.get("copy"), dict)
+                or not isinstance(record.get("discs"), list)
+            ):
+                raise CatalogConnectionError("invalid exact response")
+            resolved = record if status == "exact" else None
+            if status == "exact":
+                message = (
+                    f"Catalog resolved recognition to "
+                    f"{record['copy']['vinyl_id']}."
+                )
+            elif status == "ambiguous":
+                message = "Catalog recognition match is ambiguous; projection unresolved."
+            else:
+                message = "Catalog recognition match is unresolved."
+        except HTTPError as error:
+            resolved, message = None, f"Catalog resolution unavailable: HTTP {error.code}."
+            error.close()
+        except (URLError, OSError, HTTPException):
+            resolved, message = None, "Catalog resolution failed or timed out."
+        except (CatalogConnectionError, ValueError, RecursionError):
+            resolved, message = None, "Catalog resolution returned an invalid response."
+
+        with self._lock:
+            self._has_recognition = True
+            self._recognized_record = resolved
+        self._log(message)
+        return resolved
 
     def refresh(self):
         request = Request(

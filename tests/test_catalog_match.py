@@ -53,6 +53,23 @@ class CatalogMatchTests(unittest.TestCase):
         self.assertEqual(payload["catalog_copy_id"], "VINYL-0001")
         self.assertEqual(payload["album_art"], "cover")
 
+    def test_recognition_snapshot_prefers_catalog_album_and_primary_artwork(self):
+        selected = record()
+        selected["copy"] = {"vinyl_id": "VINYL-0001"}
+        selected["album"]["title"] = "Nevermind"
+        selected["album"]["images"] = [
+            {"is_primary": True, "external_url": "https://example.test/cover.jpg"}
+        ]
+        payload = recognition_payload(
+            {"title": "Blew", "artist": "Nirvana"},
+            "https://example.test/recognition.jpg",
+            "2026-12-12T02:00:00+00:00",
+            Monitor("selected", selected),
+        )
+        self.assertEqual(payload["album"], "Nevermind")
+        self.assertEqual(payload["album_art"], "https://example.test/cover.jpg")
+        self.assertEqual(payload["catalog_copy_id"], "VINYL-0001")
+
     def test_recognition_snapshot_does_not_claim_unavailable_or_conflicting_match(self):
         result = {"title": "Other", "artist": "Nirvana"}
         selected = record()

@@ -1013,6 +1013,8 @@ def focused_main_loop(stop_event=None):
                             reason = "speed-adjusted recognition cannot anchor a projection"
                         if reason:
                             log(f"Projection unavailable: {reason}.")
+                        if catalog_monitor and hasattr(catalog_monitor, "resolve"):
+                            catalog_monitor.resolve(match["artist"], match["title"])
                         payload = recognition_payload(match, art, recognized_at, catalog_monitor)
                         payload["metadata_kind"] = "recognized"
                         publish(payload)
@@ -1243,11 +1245,11 @@ def main_loop():
                 result = asyncio.run(identify_hybrid(recognition_file))
                 
                 if result:
+                    if catalog_monitor and hasattr(catalog_monitor, "resolve"):
+                        catalog_monitor.resolve(result["artist"], result["title"])
                     if timing_enabled:
                         selection_now = catalog_monitor.snapshot()
-                        if selection_now != selection_at_capture:
-                            log("Timing assist unavailable: Catalog selection changed during recognition.")
-                        elif network_audio_source.generation() != generation_at_capture:
+                        if network_audio_source.generation() != generation_at_capture:
                             log("Timing assist unavailable: audio stream changed during recognition.")
                         else:
                             timing_window, reason = create_window(
