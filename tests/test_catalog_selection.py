@@ -121,7 +121,9 @@ class CatalogSelectionTests(unittest.TestCase):
             }
         ).encode()
         with patch.object(catalog_selection, "MATCH_URL", self.url):
-            resolved = self.monitor.resolve("Billy Joel", "Travellin' Prayer")
+            resolved = self.monitor.resolve(
+                "Billy Joel", "Travellin' Prayer", "USAAA0000001"
+            )
         self.assertEqual(resolved, record)
         self.assertEqual(self.monitor.snapshot(), ("selected", record))
         request_path, header, body = self.server.requests[-1]
@@ -129,7 +131,11 @@ class CatalogSelectionTests(unittest.TestCase):
         self.assertEqual(header, f"Bearer {TEST_KEY}")
         self.assertEqual(
             json.loads(body),
-            {"artist": "Billy Joel", "title": "Travellin' Prayer"},
+            {
+                "artist": "Billy Joel",
+                "title": "Travellin' Prayer",
+                "isrc": "USAAA0000001",
+            },
         )
 
     def test_unresolved_recognition_disables_stale_manual_selection(self):

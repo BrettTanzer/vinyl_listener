@@ -79,6 +79,38 @@ class ProjectedPlaybackTests(unittest.TestCase):
         self.assertIsNone(reason)
         self.assertAlmostEqual(event.starts_at, 107.413)
 
+    def test_provider_session_ordinal_projects_from_the_selected_duplicate(self):
+        selected = record()
+        selected["discs"][0]["sides"][0]["tracks"].append({
+            "track_id": "a4",
+            "title": "Friends",
+            "position": 4,
+            "artists": [],
+            "catalog_duration_ms": 200000,
+        })
+        selected["discs"][0]["sides"][0]["tracks"].append({
+            "track_id": "a6",
+            "title": "Friends",
+            "position": 6,
+            "artists": [],
+            "catalog_duration_ms": 180000,
+        })
+        result = {
+            "source": "Shazam",
+            "title": "Friends (Session 1)",
+            "artist": "Bette Midler",
+            "shazam_offset_seconds": 30,
+        }
+
+        state, reason = create_projection(
+            "selected", selected, result, 1000, 1012, 1030, 4
+        )
+
+        self.assertIsNone(reason)
+        event, reason = state.advance("selected", selected, 4, 1170.01)
+        self.assertIsNone(reason)
+        self.assertEqual((event.track_id, event.title), ("a6", "Friends"))
+
     def test_small_negative_offset_assumes_start_of_sample(self):
         selected = record()
         result = {**recognition(), "shazam_offset_seconds": -4.27}

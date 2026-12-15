@@ -100,6 +100,55 @@ class CatalogMatchTests(unittest.TestCase):
         })
         self.assertEqual(match_catalog_track(selected, "Blew", "Nirvana"), ("ambiguous", None))
 
+    def test_provider_session_ordinal_selects_only_the_nth_duplicate(self):
+        selected = record()
+        selected["discs"][0]["sides"].append({
+            "side_label": "B",
+            "tracks": [track("b6", "Friends", 6), track("b7", "Friends", 7)],
+        })
+
+        self.assertEqual(
+            match_catalog_track(selected, "Friends", "Nirvana"),
+            ("ambiguous", None),
+        )
+        self.assertEqual(
+            match_catalog_track(selected, "Friends (Session 1)", "Nirvana")[:2],
+            ("possible", ("b6", 1, "B", 6, selected["discs"][0]["sides"][1]["tracks"][0])),
+        )
+        self.assertEqual(
+            match_catalog_track(selected, "Friends (Session 2)", "Nirvana")[:2],
+            ("possible", ("b7", 1, "B", 7, selected["discs"][0]["sides"][1]["tracks"][1])),
+        )
+        self.assertEqual(
+            match_catalog_track(selected, "Friends (Session 3)", "Nirvana"),
+            ("unresolved", None),
+        )
+
+    def test_isrc_resolves_duplicate_titles_without_provider_text(self):
+        selected = record()
+        selected["discs"][0]["sides"].append({
+            "side_label": "B",
+            "tracks": [
+                {
+                    **track("b6", "Friends", 6),
+                    "identifiers": [
+                        {"identifier_type": "isrc", "value": "USAAA0000001"}
+                    ],
+                },
+                track("b7", "Friends", 7),
+            ],
+        })
+
+        outcome, match = match_catalog_track(
+            selected,
+            "Different Provider Title",
+            "Different Provider Artist",
+            "US-AAA-00-00001",
+        )
+
+        self.assertEqual(outcome, "possible")
+        self.assertEqual(match[0], "b6")
+
     def test_track_primary_artist_overrides_album_credit(self):
         selected = record()
         selected["discs"][0]["sides"][0]["tracks"][0]["artists"].append(

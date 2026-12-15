@@ -48,8 +48,11 @@ class CatalogSelectionMonitor:
                 return status, deepcopy(self._recognized_record)
             return self._status, deepcopy(self._record)
 
-    def resolve(self, artist, title):
-        body = json.dumps({"artist": artist, "title": title}).encode("utf-8")
+    def resolve(self, artist, title, isrc=None):
+        payload = {"artist": artist, "title": title}
+        if isinstance(isrc, str) and isrc.strip():
+            payload["isrc"] = isrc
+        body = json.dumps(payload).encode("utf-8")
         request = Request(
             MATCH_URL,
             headers={

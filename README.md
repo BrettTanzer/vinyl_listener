@@ -108,6 +108,12 @@ missing, or conflicting evidence stays unresolved. Track credits marked
 `primary` override the album's primary artist; songwriter and other credits
 are not treated as performers. The comparison by itself does not influence
 identification, track transitions, pressing refinement, or audio playback.
+When Shazam supplies an ISRC stored on a Catalog track, that recording
+identifier takes precedence over display-title differences. Otherwise an
+explicit provider title suffix such as `(Session 1)` selects only the
+corresponding duplicate occurrence for provisional projection. Unqualified
+duplicates remain ambiguous, and all projection still requires a valid offset
+and duration.
 For a unique possible match, debug logs also show the available verified,
 catalog, or printed duration (in that order). This reference is not an
 estimate of current position or end time, and is not reported for ambiguous

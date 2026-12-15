@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.6] - 2026-12-14
+### Added
+- Use Shazam ISRC metadata as the strongest Catalog track match when available.
+- Use explicit `(Session N)` qualifiers to select the Nth duplicate title provisionally; ordinary duplicate titles remain ambiguous.
+
 ## [1.7.5] - 2026-12-14
 ### Fixed
 - Resolve and adopt the recognition-owned Catalog Copy before arming projection.

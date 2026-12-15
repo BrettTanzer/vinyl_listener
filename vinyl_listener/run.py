@@ -618,6 +618,7 @@ async def try_shazam(file_path, shazam_client):
                 'title': out['track']['title'],
                 'artist': out['track']['subtitle'],
                 'source': 'Shazam',
+                'isrc': out['track'].get('isrc'),
                 'shazam_offset_seconds': offset,
             }
     except Exception as e:
@@ -1006,7 +1007,9 @@ def focused_main_loop(stop_event=None):
                 else:
                     resolved_selection = selection
                     if catalog_monitor and hasattr(catalog_monitor, "resolve"):
-                        catalog_monitor.resolve(match["artist"], match["title"])
+                        catalog_monitor.resolve(
+                            match["artist"], match["title"], match.get("isrc")
+                        )
                         resolved_selection = catalog_monitor.snapshot()
                     accepted, reason = tracker.complete(
                         epoch,
@@ -1255,7 +1258,9 @@ def main_loop():
                 
                 if result:
                     if catalog_monitor and hasattr(catalog_monitor, "resolve"):
-                        catalog_monitor.resolve(result["artist"], result["title"])
+                        catalog_monitor.resolve(
+                            result["artist"], result["title"], result.get("isrc")
+                        )
                     if timing_enabled:
                         selection_now = catalog_monitor.snapshot()
                         if network_audio_source.generation() != generation_at_capture:

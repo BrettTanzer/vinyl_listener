@@ -1,5 +1,6 @@
 """Diagnostic-only comparisons between recognized metadata and a selected record."""
 
+import re
 import unicodedata
 
 
@@ -24,9 +25,26 @@ def _primary_names(credits):
     return names or None
 
 
-def match_catalog_track(record, title, artist):
+def _title_with_provider_ordinal(value):
+    title = _normalized(value)
+    match = re.fullmatch(
+        r"(?P<title>.+?)\s+\(session\s+(?P<ordinal>[1-9][0-9]*)\)",
+        title,
+    )
+    if match is None:
+        return title, None
+    return match.group("title"), int(match.group("ordinal"))
+
+
+def _normalized_isrc(value):
+    if not isinstance(value, str):
+        return ""
+    return re.sub(r"[^A-Z0-9]", "", value.upper())
+
+
+def match_catalog_track(record, title, artist, isrc=None):
     """Return a possible unique text match, ambiguity, or an unresolved result."""
-    title = _normalized(title)
+    title, provider_ordinal = _title_with_provider_ordinal(title)
     artist = _normalized(artist)
     if not title or not artist or title in ("unknown", "unknown track") or artist in ("unknown", "unknown artist"):
         return "unresolved", None
@@ -39,7 +57,9 @@ def match_catalog_track(record, title, artist):
 
     album_names = _primary_names(album_credits)
     matches = []
+    isrc_matches = []
     uncertain = False
+    recognized_isrc = _normalized_isrc(isrc)
     for disc in discs:
         if not isinstance(disc, dict) or not isinstance(disc.get("sides"), list):
             return "invalid", None
@@ -53,6 +73,30 @@ def match_catalog_track(record, title, artist):
                     or not isinstance(track.get("artists"), list)
                 ):
                     return "invalid", None
+                identifiers = track.get("identifiers", [])
+                if not isinstance(identifiers, list):
+                    return "invalid", None
+                track_isrcs = {
+                    _normalized_isrc(item.get("value"))
+                    for item in identifiers
+                    if isinstance(item, dict) and item.get("identifier_type") == "isrc"
+                }
+                track_isrcs.discard("")
+                if recognized_isrc and recognized_isrc in track_isrcs:
+                    track_id = track.get("track_id")
+                    disc_number = disc.get("disc_number")
+                    label = side.get("side_label")
+                    position = track.get("position")
+                    if (
+                        not isinstance(track_id, str) or not track_id
+                        or not isinstance(disc_number, int) or isinstance(disc_number, bool)
+                        or disc_number < 1
+                        or not isinstance(label, str) or not label
+                        or not isinstance(position, int) or isinstance(position, bool)
+                        or position < 1
+                    ):
+                        return "invalid", None
+                    isrc_matches.append((track_id, disc_number, label, position, track))
                 if _normalized(track["title"]) != title:
                     continue
                 credits = track["artists"]
@@ -75,10 +119,22 @@ def match_catalog_track(record, title, artist):
                     ):
                         return "invalid", None
                     matches.append((track_id, disc_number, label, position, track))
+    if len(isrc_matches) == 1:
+        return "possible", isrc_matches[0]
+    if len(isrc_matches) > 1:
+        return "ambiguous", None
     if uncertain:
         return "unresolved", None
     if len(matches) > 1:
-        return "ambiguous", None
+        if provider_ordinal is None:
+            return "ambiguous", None
+        ordered_matches = sorted(
+            matches,
+            key=lambda item: (item[1], item[2], item[3], item[0]),
+        )
+        if provider_ordinal > len(ordered_matches):
+            return "unresolved", None
+        return "possible", ordered_matches[provider_ordinal - 1]
     if not matches:
         return "unresolved", None
     return "possible", matches[0]
@@ -101,7 +157,9 @@ def recognition_payload(result, artwork, recognized_at, monitor):
     status, record = monitor.snapshot()
     payload["catalog_status"] = status
     if status == "selected":
-        outcome, _ = match_catalog_track(record, result["title"], result["artist"])
+        outcome, _ = match_catalog_track(
+            record, result["title"], result["artist"], result.get("isrc")
+        )
         payload["catalog_match"] = outcome
         album = record.get("album") if isinstance(record, dict) else None
         if isinstance(album, dict):
@@ -139,7 +197,9 @@ def log_catalog_match(monitor, result, log):
     status, record = monitor.snapshot()
     if status != "selected":
         return
-    outcome, track = match_catalog_track(record, result.get("title"), result.get("artist"))
+    outcome, track = match_catalog_track(
+        record, result.get("title"), result.get("artist"), result.get("isrc")
+    )
     if outcome == "possible":
         _, disc, side, position, track_data = track
         log(

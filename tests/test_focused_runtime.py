@@ -118,11 +118,17 @@ class FocusedRuntimeTests(unittest.TestCase):
             result = asyncio.run(run.try_shazam("sample.wav", provider))
         self.assertEqual(result["title"], "Song")
         self.assertEqual(result["shazam_offset_seconds"], 2.5)
+        self.assertIsNone(result["isrc"])
         log.assert_not_called()
         run.DEBUG_MODE = True
         with mock.patch.object(run, "log") as log:
             self.assertEqual(asyncio.run(run.try_shazam("sample.wav", provider)), result)
         self.assertTrue(any("verbose-payload" in str(call) for call in log.call_args_list))
+
+        raw["track"]["isrc"] = "USAAA0000001"
+        with mock.patch.object(run, "log"):
+            with_isrc = asyncio.run(run.try_shazam("sample.wav", provider))
+        self.assertEqual(with_isrc["isrc"], "USAAA0000001")
 
     def test_network_cursor_reports_frames_once_and_rejects_reconnects(self):
         run = load_runtime()

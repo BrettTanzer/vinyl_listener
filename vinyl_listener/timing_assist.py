@@ -38,7 +38,12 @@ def create_window(status, record, result, sample_start, sample_end, now, generat
         for value in (sample_start, sample_end, now)
     ) or not sample_start <= sample_end <= now:
         return None, "invalid sample timing"
-    outcome, match = match_catalog_track(record, result.get("title"), result.get("artist"))
+    outcome, match = match_catalog_track(
+        record,
+        result.get("title"),
+        result.get("artist"),
+        result.get("isrc"),
+    )
     if outcome != "possible":
         return None, f"Catalog track match is {outcome}"
     duration_status, duration_ms, _ = _duration_hint(match[4])

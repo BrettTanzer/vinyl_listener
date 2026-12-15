@@ -118,7 +118,9 @@ def create_projection(status, record, result, sample_start, sample_end, now, gen
     )
     if reason:
         return None, reason
-    _, match = match_catalog_track(record, result["title"], result["artist"])
+    _, match = match_catalog_track(
+        record, result["title"], result["artist"], result.get("isrc")
+    )
     track_id, disc_number, side_label, _, _ = match
     sides = [
         side
