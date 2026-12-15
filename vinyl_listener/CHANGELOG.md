@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.10] - 2026-12-14
+### Changed
+- Run one delayed Shazam confirmation per recognized track to correct the provisional position without continuous polling.
+- Avoid duplicate scrobbles when a timing confirmation recognizes the same track again.
+
 ## [1.7.9] - 2026-12-14
 ### Fixed
 - Request one fresh Shazam recognition after each projected transition so continuous audio is confirmed again.

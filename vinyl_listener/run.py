@@ -65,6 +65,7 @@ DEBUG_MODE = config.get('debug_mode', False)
 GAP_SHADOW_ENABLED = config.get('gap_shadow_enabled', False)
 TIMING_ASSIST_ENABLED = config.get('timing_assist_enabled', False)
 FOCUSED_PLAYBACK_ENABLED = config.get('focused_playback_enabled', False)
+POSITION_CONFIRMATION_DELAY_SECONDS = 30
 
 SPEED_CORRECTION = config.get('speed_correction', 1.0)
 SPEED_SEARCH = config.get('speed_search', False)
@@ -863,6 +864,8 @@ def focused_main_loop(stop_event=None):
     source_state = "unavailable"
     last_source_state = None
     last_source_publish = 0.0
+    last_scrobble_key = None
+    last_position_confirmation_key = None
 
     def publish(payload=None):
         nonlocal last_source_state, last_source_publish
@@ -1060,11 +1063,28 @@ def focused_main_loop(stop_event=None):
                                 payload["timing_kind"] = "provisional"
                         publish(payload)
                         log(f"Recognized (unconfirmed): {match['artist']} - {match['title']}")
-                        pending_epoch = None
                         failures = 0
-                        threading.Thread(
-                            target=scrobble_track, args=(match["artist"], match["title"]), daemon=True
-                        ).start()
+                        scrobble_key = (match["artist"], match["title"])
+                        if scrobble_key != last_scrobble_key:
+                            last_scrobble_key = scrobble_key
+                            threading.Thread(
+                                target=scrobble_track,
+                                args=(match["artist"], match["title"]),
+                                daemon=True,
+                            ).start()
+                        if (
+                            tracker.projection is not None
+                            and scrobble_key != last_position_confirmation_key
+                        ):
+                            last_position_confirmation_key = scrobble_key
+                            pending_epoch = tracker.epoch
+                            next_retry = now + POSITION_CONFIRMATION_DELAY_SECONDS
+                            log(
+                                "One timing confirmation scheduled after "
+                                f"{POSITION_CONFIRMATION_DELAY_SECONDS} seconds."
+                            )
+                        else:
+                            pending_epoch = None
                     else:
                         log(f"Recognition discarded: {reason}.")
                         pending_epoch = None
