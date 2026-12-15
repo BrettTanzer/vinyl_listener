@@ -229,11 +229,18 @@ class FocusedRuntimeTests(unittest.TestCase):
             thread.join(2)
         self.assertFalse(thread.is_alive())
         self.assertTrue(any(item.get("metadata_kind") == "recognized" for item in published))
+        recognized = next(item for item in published if item.get("metadata_kind") == "recognized")
+        self.assertIn("track_duration_ms", recognized)
+        self.assertIn("track_position_ms", recognized)
+        self.assertEqual(recognized["timing_kind"], "provisional")
         projected = next(item for item in published if item.get("metadata_kind") == "projected")
         self.assertEqual(projected["title"], "Chapel of Love")
         self.assertIn("projected_at", projected)
         self.assertEqual(projected["source_state"], "music")
         self.assertIn("source_updated_at", projected)
+        self.assertIn("track_duration_ms", projected)
+        self.assertIn("track_position_ms", projected)
+        self.assertEqual(projected["timing_kind"], "provisional")
 
     def test_runout_cancels_capture_and_music_rearms_recognition(self):
         run = load_runtime()

@@ -110,10 +110,11 @@ are not treated as performers. The comparison by itself does not influence
 identification, track transitions, pressing refinement, or audio playback.
 When Shazam supplies an ISRC stored on a Catalog track, that recording
 identifier takes precedence over display-title differences. Otherwise an
-explicit provider title suffix such as `(Session 1)` selects only the
-corresponding duplicate occurrence for provisional projection. Unqualified
-duplicates remain ambiguous, and all projection still requires a valid offset
-and duration.
+explicit provider title suffix such as `(Session 1)` identifies the
+corresponding duplicate occurrence as Probable only. It does not anchor
+physical timing or project transitions. Unqualified duplicates remain
+ambiguous, and all projection still requires an exact/ISRC track match, a
+valid offset, and duration.
 For a unique possible match, debug logs also show the available verified,
 catalog, or printed duration (in that order). This reference is not an
 estimate of current position or end time, and is not reported for ambiguous

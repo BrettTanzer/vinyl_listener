@@ -15,6 +15,7 @@ class ProjectedTrack:
     artist: str
     position: int
     starts_at: float
+    duration_ms: int | None
 
 
 def _artist(record, track):
@@ -65,6 +66,18 @@ class Projection:
     def near_track_end(self, now):
         return not self._stopped and abs(now - self._next_at) <= 15
 
+    def timing_at(self, now):
+        track = self._tracks[self._index]
+        duration_status, duration, source = _duration_hint(track)
+        if duration_status != "available":
+            return None
+        start = self._next_at - duration / 1000
+        return {
+            "track_duration_ms": duration,
+            "track_position_ms": max(0, round((now - start) * 1000)),
+            "track_duration_source": source,
+        }
+
     def advance(self, status, record, generation, now):
         """Return a newly projected track and/or an explicit stop reason."""
         if self._stopped:
@@ -90,10 +103,15 @@ class Projection:
             if artist is None:
                 self._stopped = True
                 return None, "projected track artist is unresolved"
-            projected = ProjectedTrack(
-                track["track_id"], track["title"], artist, track["position"], self._next_at
-            )
             duration_status, duration, _ = _duration_hint(track)
+            projected = ProjectedTrack(
+                track["track_id"],
+                track["title"],
+                artist,
+                track["position"],
+                self._next_at,
+                duration if duration_status == "available" else None,
+            )
             if duration_status != "available":
                 self._stopped = True
                 return projected, f"projected track duration is {duration_status}"

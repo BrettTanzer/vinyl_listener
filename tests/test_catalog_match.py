@@ -113,11 +113,11 @@ class CatalogMatchTests(unittest.TestCase):
         )
         self.assertEqual(
             match_catalog_track(selected, "Friends (Session 1)", "Nirvana")[:2],
-            ("possible", ("b6", 1, "B", 6, selected["discs"][0]["sides"][1]["tracks"][0])),
+            ("probable", ("b6", 1, "B", 6, selected["discs"][0]["sides"][1]["tracks"][0])),
         )
         self.assertEqual(
             match_catalog_track(selected, "Friends (Session 2)", "Nirvana")[:2],
-            ("possible", ("b7", 1, "B", 7, selected["discs"][0]["sides"][1]["tracks"][1])),
+            ("probable", ("b7", 1, "B", 7, selected["discs"][0]["sides"][1]["tracks"][1])),
         )
         self.assertEqual(
             match_catalog_track(selected, "Friends (Session 3)", "Nirvana"),

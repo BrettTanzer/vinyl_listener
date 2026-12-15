@@ -134,7 +134,7 @@ def match_catalog_track(record, title, artist, isrc=None):
         )
         if provider_ordinal > len(ordered_matches):
             return "unresolved", None
-        return "possible", ordered_matches[provider_ordinal - 1]
+        return "probable", ordered_matches[provider_ordinal - 1]
     if not matches:
         return "unresolved", None
     return "possible", matches[0]
@@ -218,6 +218,11 @@ def log_catalog_match(monitor, result, log):
             log("Catalog timing hint unavailable: invalid duration data.")
         else:
             log("Catalog timing hint unavailable: no duration is stored.")
+    elif outcome == "probable":
+        log(
+            "Catalog tracklist: provider qualifier identifies a probable duplicate "
+            "occurrence; physical timing remains unanchored."
+        )
     elif outcome == "ambiguous":
         log("Catalog tracklist: recognized metadata matches multiple tracks; unresolved.")
     elif outcome == "invalid":

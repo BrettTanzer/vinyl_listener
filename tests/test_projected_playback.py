@@ -56,6 +56,15 @@ class ProjectedPlaybackTests(unittest.TestCase):
         self.assertIsNone(reason)
         self.assertEqual((event.track_id, event.title, event.artist), ("a2", "Chapel of Love", "Bette Midler"))
         self.assertAlmostEqual(event.starts_at, 1168.03)
+        self.assertEqual(event.duration_ms, 30000)
+        self.assertEqual(
+            state.timing_at(1168.04),
+            {
+                "track_duration_ms": 30000,
+                "track_position_ms": 10,
+                "track_duration_source": "catalog",
+            },
+        )
         self.assertEqual(state.advance("selected", selected, 4, 1175), (None, None))
         event, _ = state.advance("selected", selected, 4, 1198.04)
         self.assertEqual(event.title, "Next Song")
@@ -79,7 +88,7 @@ class ProjectedPlaybackTests(unittest.TestCase):
         self.assertIsNone(reason)
         self.assertAlmostEqual(event.starts_at, 107.413)
 
-    def test_provider_session_ordinal_projects_from_the_selected_duplicate(self):
+    def test_provider_session_ordinal_does_not_anchor_physical_timing(self):
         selected = record()
         selected["discs"][0]["sides"][0]["tracks"].append({
             "track_id": "a4",
@@ -106,10 +115,8 @@ class ProjectedPlaybackTests(unittest.TestCase):
             "selected", selected, result, 1000, 1012, 1030, 4
         )
 
-        self.assertIsNone(reason)
-        event, reason = state.advance("selected", selected, 4, 1170.01)
-        self.assertIsNone(reason)
-        self.assertEqual((event.track_id, event.title), ("a6", "Friends"))
+        self.assertIsNone(state)
+        self.assertIn("probable", reason)
 
     def test_small_negative_offset_assumes_start_of_sample(self):
         selected = record()

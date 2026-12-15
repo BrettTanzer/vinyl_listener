@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.7] - 2026-12-14
+### Fixed
+- Keep provider `(Session N)` duplicate matches as Probable, without anchoring physical timing or projecting transitions.
+- Publish provisional track duration, position, source, and Shazam offset for exact timing diagnostics.
+
 ## [1.7.6] - 2026-12-14
 ### Added
 - Use Shazam ISRC metadata as the strongest Catalog track match when available.
