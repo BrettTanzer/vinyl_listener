@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.11] - 2026-12-14
+### Changed
+- Shorten the single per-track timing confirmation delay from 30 seconds to 5 seconds after active music.
+
 ## [1.7.10] - 2026-12-14
 ### Changed
 - Run one delayed Shazam confirmation per recognized track to correct the provisional position without continuous polling.

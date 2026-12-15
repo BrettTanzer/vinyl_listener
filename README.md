@@ -1,7 +1,7 @@
 # Vinyl Listener
 Vinyl Listener for Home Assistant A high-precision vinyl identification app.
 
-The consolidated `main` source is 1.7.10. Experimental branch tips are
+The consolidated `main` source is 1.7.11. Experimental branch tips are
 preserved under `archive/2026-12-12/` tags; `main` is the development and
 deployment source.
 
@@ -138,7 +138,7 @@ button remains available, but its result is not automatically verified.
 
 A Shazam offset provisionally anchored at the start of the sample and Catalog
 durations schedule estimated same-side titles. For each recognized track,
-Listener schedules one delayed confirmation sample 30 seconds later to replace
+Listener schedules one delayed confirmation sample 5 seconds later to replace
 the provisional position with fresher evidence. A projected transition also
 gets one confirmation attempt. The metadata proxy displays
 recognized and projected titles without certainty labels; provenance remains
