@@ -97,6 +97,7 @@ class FocusedRuntimeTests(unittest.TestCase):
 
         def capture(path, **kwargs):
             self.assertEqual(path, "/share/debug_sample.wav")
+            self.assertEqual(kwargs["duration"], 8)
             run.DEBUG_MODE = False
             return True
 

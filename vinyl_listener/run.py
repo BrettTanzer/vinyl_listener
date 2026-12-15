@@ -66,6 +66,7 @@ GAP_SHADOW_ENABLED = config.get('gap_shadow_enabled', False)
 TIMING_ASSIST_ENABLED = config.get('timing_assist_enabled', False)
 FOCUSED_PLAYBACK_ENABLED = config.get('focused_playback_enabled', False)
 POSITION_CONFIRMATION_DELAY_SECONDS = 5
+FOCUSED_SAMPLE_SECONDS = 8
 
 SPEED_CORRECTION = config.get('speed_correction', 1.0)
 SPEED_SEARCH = config.get('speed_search', False)
@@ -775,7 +776,9 @@ def focused_recognition(epoch, generation, selection, threshold, delay, cancel_e
     corrected_file = None
     try:
         sample_start = time.monotonic()
-        if not capture_audio_sample(sample_file, cancel_event=cancel_event):
+        if not capture_audio_sample(
+            sample_file, duration=FOCUSED_SAMPLE_SECONDS, cancel_event=cancel_event
+        ):
             raise RuntimeError("recognition sample capture failed")
         sample_end = time.monotonic()
         if cancel_event.is_set():

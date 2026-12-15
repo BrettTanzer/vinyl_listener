@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.12] - 2026-12-14
+### Changed
+- Shorten focused recognition samples from 12 seconds to 8 seconds so projected transitions are confirmed sooner.
+
 ## [1.7.11] - 2026-12-14
 ### Changed
 - Shorten the single per-track timing confirmation delay from 30 seconds to 5 seconds after active music.
