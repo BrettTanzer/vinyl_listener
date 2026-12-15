@@ -187,11 +187,16 @@ class FocusedRuntimeTests(unittest.TestCase):
                 return struct.pack("<100h", *([500] * 100)), (1, position)
 
         class Worker:
+            instance = None
+
             def __init__(self, _recognize):
+                type(self).instance = self
                 self.running = False
                 self.result = None
+                self.starts = 0
 
             def start(self, epoch, generation, snapshot, threshold, delay, cancel_event):
+                self.starts += 1
                 self.running = True
                 start = time.monotonic() - 0.02
                 matched = {**recognition(), "shazam_offset_seconds": 4.0}
@@ -243,6 +248,7 @@ class FocusedRuntimeTests(unittest.TestCase):
         self.assertIn("track_position_ms", projected)
         self.assertEqual(projected["timing_kind"], "provisional")
         self.assertEqual(projected["timing_anchor_match"], "possible")
+        self.assertGreaterEqual(Worker.instance.starts, 2)
 
     def test_runout_cancels_capture_and_music_rearms_recognition(self):
         run = load_runtime()

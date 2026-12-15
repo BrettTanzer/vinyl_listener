@@ -1,7 +1,7 @@
 # Vinyl Listener
 Vinyl Listener for Home Assistant A high-precision vinyl identification app.
 
-The consolidated `main` source is 1.7.8. Experimental branch tips are
+The consolidated `main` source is 1.7.9. Experimental branch tips are
 preserved under `archive/2026-12-12/` tags; `main` is the development and
 deployment source.
 

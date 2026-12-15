@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.9] - 2026-12-14
+### Fixed
+- Request one fresh Shazam recognition after each projected transition so continuous audio is confirmed again.
+
 ## [1.7.8] - 2026-12-14
 ### Changed
 - Allow an explicit provider `(Session N)` qualifier to anchor provisional same-side projection to the Nth duplicate occurrence.

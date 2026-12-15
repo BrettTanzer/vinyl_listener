@@ -974,6 +974,10 @@ def focused_main_loop(stop_event=None):
                 payload.update(timing)
                 log(f"Projected track (unconfirmed): {value.artist} - {value.title}")
                 publish(payload)
+                pending_epoch = tracker.epoch
+                failures = 0
+                next_retry = 0.0
+                log("Projected transition detected; preparing a confirming recognition.")
             elif kind == "projection_stopped":
                 log(f"Projection stopped: {value}.")
                 if payload is not None and payload.get("metadata_kind") == "projected":
