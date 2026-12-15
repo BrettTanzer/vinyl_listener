@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.5] - 2026-12-14
+### Fixed
+- Resolve and adopt the recognition-owned Catalog Copy before arming projection.
+- Preserve recognized title and artwork when a new album resolution changes Catalog state.
+
 ## [1.7.2] - 2026-12-13
 ### Fixed
 - Qualify periodic runout clicks at both 33 1/3 and 45 RPM instead of assuming 33 1/3 RPM.

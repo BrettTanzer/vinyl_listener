@@ -1004,8 +1004,19 @@ def focused_main_loop(stop_event=None):
                     failures += 1
                     next_retry = now + 15
                 else:
+                    resolved_selection = selection
+                    if catalog_monitor and hasattr(catalog_monitor, "resolve"):
+                        catalog_monitor.resolve(match["artist"], match["title"])
+                        resolved_selection = catalog_monitor.snapshot()
                     accepted, reason = tracker.complete(
-                        epoch, generation, captured_selection, match, start, end, time.monotonic()
+                        epoch,
+                        generation,
+                        captured_selection,
+                        match,
+                        start,
+                        end,
+                        time.monotonic(),
+                        resolved_selection,
                     )
                     if accepted:
                         if SPEED_CORRECTION != 1.0 or SPEED_SEARCH:
@@ -1013,8 +1024,6 @@ def focused_main_loop(stop_event=None):
                             reason = "speed-adjusted recognition cannot anchor a projection"
                         if reason:
                             log(f"Projection unavailable: {reason}.")
-                        if catalog_monitor and hasattr(catalog_monitor, "resolve"):
-                            catalog_monitor.resolve(match["artist"], match["title"])
                         payload = recognition_payload(match, art, recognized_at, catalog_monitor)
                         payload["metadata_kind"] = "recognized"
                         publish(payload)

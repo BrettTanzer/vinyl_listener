@@ -46,13 +46,25 @@ class FocusedPlayback:
         self.display_quiet_for = 0.0
         self.display_active_for = 0.0
 
-    def complete(self, epoch, generation, selection, result, sample_start, sample_end, now):
+    def complete(
+        self,
+        epoch,
+        generation,
+        selection,
+        result,
+        sample_start,
+        sample_end,
+        now,
+        resolved_selection=None,
+    ):
         if (epoch != self.epoch or generation != self.generation
                 or not self.activity.active or self.quiet_for >= 2):
             return False, "audio changed during recognition"
         if selection != self.selection:
             return False, "Catalog selection changed during recognition"
-        status, record = selection
+        adopted_selection = resolved_selection or selection
+        self.selection = adopted_selection
+        status, record = adopted_selection
         self.projection, reason = create_projection(
             status, record, result, sample_start, sample_end, now, generation
         )

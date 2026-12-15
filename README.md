@@ -97,10 +97,13 @@ an observer on that network. Do not expose the Catalog port to the LAN. The
 returned record includes copy details as well as track and timing data.
 
 The Listener checks the selection in the background every 15 seconds and logs
-connection, selection, and error state changes. A failure clears the cached
-selection and does not interrupt normal audio recognition. With debug mode on,
-recognized title and artist metadata are compared with the current selected
-tracklist. A single text match is only a possible match, not proof; duplicate,
+connection, selection, and error state changes. After recognition it asks
+Catalog to resolve the artist and title to one owned Copy; this recognized Copy
+becomes authoritative without requiring a manual selection. A failure or
+unresolved match keeps the recognized title and artwork but disables Copy-based
+projection. With debug mode on, recognized title and artist metadata are
+compared with the resolved tracklist. A single text match is only a possible
+match, not proof; duplicate,
 missing, or conflicting evidence stays unresolved. Track credits marked
 `primary` override the album's primary artist; songwriter and other credits
 are not treated as performers. The comparison by itself does not influence

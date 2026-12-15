@@ -52,6 +52,26 @@ class FocusedPlaybackTests(unittest.TestCase):
         accepted, reason = self.tracker.complete(3, 1, self.selection, recognition(), 24, 25, 26)
         self.assertFalse(accepted)
 
+    def test_completed_recognition_adopts_resolved_catalog_selection(self):
+        self.start()
+        resolved = copy.deepcopy(self.selection)
+        resolved[1]["copy"]["vinyl_id"] = "VINYL-0003"
+
+        accepted, _ = self.tracker.complete(
+            1,
+            1,
+            self.selection,
+            recognition(),
+            2,
+            14,
+            15,
+            resolved,
+        )
+
+        self.assertTrue(accepted)
+        self.assertEqual(self.tracker.selection, resolved)
+        self.assertEqual(self.observe(pcm(500), 16, selection=resolved), [])
+
     def start_again(self):
         self.assertEqual(self.observe(pcm(500, 2), 24), [("recognize", 3)])
 
