@@ -171,6 +171,22 @@ class FocusedPlaybackTests(unittest.TestCase):
         self.assertEqual(self.tracker.source_state, "music")
         self.assertFalse(self.tracker.reported_runout)
 
+    def test_periodic_clicks_are_a_candidate_without_ambiguous_projection(self):
+        self.start()
+        self.tracker.projection = None
+        self.tracker.quiet_for = 2.0
+        candidates = iter((True, True, True))
+        self.tracker.clicks.candidate = lambda: next(candidates, False)
+        self.tracker.clicks.period_seconds = 1.8
+        events = []
+        for second in range(17, 20):
+            events.extend(self.observe(pcm(100), second))
+        self.assertEqual(
+            sum(event[0] == "runout_candidate" for event in events),
+            1,
+        )
+        self.assertEqual(self.tracker.source_state, "runout")
+
 
 if __name__ == "__main__":
     unittest.main()

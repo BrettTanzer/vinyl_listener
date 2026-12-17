@@ -141,14 +141,19 @@ class FocusedPlayback:
                 events.append(("projection_stopped", reason))
                 if reason != "projected side ended; runout is not confirmed":
                     self.projection = None
-            if self.projection is not None and self.projection.near_side_end(now) and self.quiet_for >= 2:
-                if now - self.last_click_check >= 1:
-                    self.last_click_check = now
-                    self.click_hits = self.click_hits + 1 if self.clicks.candidate() else 0
-                    if self.click_hits >= 2 and not self.reported_runout:
-                        self.reported_runout = True
-                        self.source_state = "runout"
-                        events.append(("runout_candidate", self.clicks.period_seconds))
-            else:
-                self.click_hits = 0
+        projection_near_end = (
+            self.projection is not None and self.projection.near_side_end(now)
+        )
+        pattern_only_fallback = self.projection is None and self.activity.active
+        if (projection_near_end or pattern_only_fallback) and self.quiet_for >= 2:
+            if now - self.last_click_check >= 1:
+                self.last_click_check = now
+                self.click_hits = self.click_hits + 1 if self.clicks.candidate() else 0
+                required_hits = 2 if projection_near_end else 3
+                if self.click_hits >= required_hits and not self.reported_runout:
+                    self.reported_runout = True
+                    self.source_state = "runout"
+                    events.append(("runout_candidate", self.clicks.period_seconds))
+        else:
+            self.click_hits = 0
         return events

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.19] - 2026-12-16
+### Added
+- Allow a conservative periodic-click runout candidate after an ambiguous or unavailable track projection, requiring three consecutive candidate checks instead of two.
+
 ## [1.7.18] - 2026-12-16
 ### Fixed
 - After a Catalog Copy match, display Catalog artist/title identity instead of provider-specific suffixes while preserving internal recognition ambiguity.

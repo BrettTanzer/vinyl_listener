@@ -990,7 +990,7 @@ def focused_main_loop(stop_event=None):
                     payload = None
                     clear_title()
             elif kind == "runout_candidate":
-                log("Possible runout: repeating clicks near the expected side end; not confirmed.")
+                log("Possible runout: repeating source clicks matched the conservative pattern; not confirmed.")
                 payload = dict(payload) if payload is not None else {
                     "title": "Unknown Track", "artist": "Unknown Artist", "album_art": IDLE_IMAGE,
                 }
