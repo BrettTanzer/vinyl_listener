@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.14] - 2026-12-16
+### Fixed
+- Restore 12-second focused recognition samples after an 8-second Side B sample failed to match a previously recognized track.
+- Add a Focused Sample Length option so 8- and 12-second captures can be compared without rebuilding the app.
+
 ## [1.7.13] - 2026-12-14
 ### Changed
 - Start provisional projection immediately from the first recognized Catalog track even when Shazam omits an offset, using sample start as the clearly marked fallback.

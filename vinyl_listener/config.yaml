@@ -1,5 +1,5 @@
 name: "Moxy Stream Monitor"
-version: "1.7.13"
+version: "1.7.14"
 slug: "vinyl_listener"
 description: "Captures audio and publishes Shazam/ACRCloud metadata to MQTT."
 arch:
@@ -34,6 +34,7 @@ options:
   gap_shadow_enabled: false
   timing_assist_enabled: false
   focused_playback_enabled: false
+  focused_sample_seconds: 12
   catalog_enabled: false
   catalog_api_key: ""
   lastfm_enabled: false
@@ -64,6 +65,7 @@ schema:
   gap_shadow_enabled: bool
   timing_assist_enabled: bool
   focused_playback_enabled: bool
+  focused_sample_seconds: int(5,20)
   catalog_enabled: bool
   catalog_api_key: password?
   lastfm_enabled: bool

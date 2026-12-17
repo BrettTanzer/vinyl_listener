@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "vinyl_listener"))
 from test_projected_playback import record, recognition
 
 
-def load_runtime():
+def load_runtime(options=None):
     paho = types.ModuleType("paho")
     mqtt_package = types.ModuleType("paho.mqtt")
     mqtt = types.ModuleType("paho.mqtt.client")
@@ -36,7 +36,9 @@ def load_runtime():
     }
     spec = importlib.util.spec_from_file_location("focused_runtime_test", ROOT / "vinyl_listener" / "run.py")
     module = importlib.util.module_from_spec(spec)
-    options = json.dumps({"mqtt_host": "example", "audio_source_mode": "local_audio"})
+    runtime_options = {"mqtt_host": "example", "audio_source_mode": "local_audio"}
+    runtime_options.update(options or {})
+    options = json.dumps(runtime_options)
     with mock.patch.dict(sys.modules, modules), mock.patch("builtins.open", mock.mock_open(read_data=options)), \
             mock.patch("mqtt_lifecycle.start_mqtt"):
         spec.loader.exec_module(module)
@@ -44,6 +46,13 @@ def load_runtime():
 
 
 class FocusedRuntimeTests(unittest.TestCase):
+    def test_focused_sample_length_is_configurable(self):
+        self.assertEqual(load_runtime().FOCUSED_SAMPLE_SECONDS, 12)
+        self.assertEqual(
+            load_runtime({"focused_sample_seconds": 8}).FOCUSED_SAMPLE_SECONDS,
+            8,
+        )
+
     def test_debug_switch_is_discovered_and_resubscribed_on_connect(self):
         run = load_runtime()
         run.client.subscribe.return_value = (0, 1)
@@ -97,7 +106,7 @@ class FocusedRuntimeTests(unittest.TestCase):
 
         def capture(path, **kwargs):
             self.assertEqual(path, "/share/debug_sample.wav")
-            self.assertEqual(kwargs["duration"], 8)
+            self.assertEqual(kwargs["duration"], 12)
             run.DEBUG_MODE = False
             return True
 

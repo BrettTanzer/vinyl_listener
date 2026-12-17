@@ -7,7 +7,7 @@ import wave
 
 def has_sustained_music(path, threshold):
     """Reject samples dominated by silence or a brief transient."""
-    with wave.open(path, "rb") as sample:
+    with wave.open(str(path), "rb") as sample:
         if sample.getsampwidth() != 2 or sample.getcomptype() != "NONE":
             raise ValueError("recognition sample must contain uncompressed 16-bit PCM")
         rate = sample.getframerate()

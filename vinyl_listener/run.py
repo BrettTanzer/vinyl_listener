@@ -66,7 +66,7 @@ GAP_SHADOW_ENABLED = config.get('gap_shadow_enabled', False)
 TIMING_ASSIST_ENABLED = config.get('timing_assist_enabled', False)
 FOCUSED_PLAYBACK_ENABLED = config.get('focused_playback_enabled', False)
 POSITION_CONFIRMATION_DELAY_SECONDS = 5
-FOCUSED_SAMPLE_SECONDS = 8
+FOCUSED_SAMPLE_SECONDS = config.get("focused_sample_seconds", 12)
 
 SPEED_CORRECTION = config.get('speed_correction', 1.0)
 SPEED_SEARCH = config.get('speed_search', False)
