@@ -95,11 +95,15 @@ class Projection:
             if timing is None:
                 return None, "audio boundary cannot reconcile missing timing"
             elapsed_fraction = timing["track_position_ms"] / timing["track_duration_ms"]
+            seconds_from_expected_end = (
+                timing["track_duration_ms"] - timing["track_position_ms"]
+            ) / 1000
             if (
-                elapsed_fraction < 0.65
+                elapsed_fraction < 0.8
+                or seconds_from_expected_end > 45
                 or self._index + 1 >= len(self._tracks)
             ):
-                return None, "audio boundary is too early or at side end"
+                return None, "audio boundary is outside the expected transition window"
             self._next_at = now
 
         projected = None

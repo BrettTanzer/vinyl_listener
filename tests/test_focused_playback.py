@@ -106,8 +106,8 @@ class FocusedPlaybackTests(unittest.TestCase):
     def test_sustained_gap_reconciles_to_next_track_before_unreliable_projection_end(self):
         self.start()
         self.tracker.complete(1, 1, self.selection, recognition(), 2, 14, 15)
-        self.observe(pcm(0, 11), 126)
-        events = self.observe(pcm(500, 2), 128)
+        self.observe(pcm(0, 11), 153)
+        events = self.observe(pcm(500, 2), 155)
         projected = [event for event in events if event[0] == "projected"]
         self.assertEqual(len(projected), 1)
         self.assertEqual(projected[0][1].title, "Chapel of Love")
@@ -116,11 +116,23 @@ class FocusedPlaybackTests(unittest.TestCase):
     def test_short_gap_does_not_reconcile_and_forgets_gap_after_resume(self):
         self.start()
         self.tracker.complete(1, 1, self.selection, recognition(), 2, 14, 15)
-        self.observe(pcm(0, 9), 126)
+        self.observe(pcm(0, 4), 126)
         events = self.observe(pcm(500, 2), 128)
         self.assertFalse(any(event[0] == "projected" for event in events))
         self.assertTrue(any(event[0] == "recognize" for event in events))
         self.assertEqual(self.tracker.resume_gap_seconds, 0)
+
+    def test_display_quiet_interval_reconciles_when_relative_quiet_is_shorter(self):
+        self.start()
+        self.tracker.complete(1, 1, self.selection, recognition(), 2, 14, 15)
+        # The recognized fixture track is 176 seconds; this is 20 seconds before its
+        # projected end, with the completed quiet interval retained.
+        self.tracker.baseline = 10000
+        self.observe(pcm(400, 6), 162)
+        events = self.observe(pcm(5000, 2), 164)
+        projected = [event for event in events if event[0] == "projected"]
+        self.assertEqual(len(projected), 1)
+        self.assertEqual(projected[0][1].title, "Chapel of Love")
 
     def test_display_quiet_holds_five_seconds_without_resetting_position(self):
         self.assertEqual(self.tracker.source_state, "listening")

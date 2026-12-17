@@ -98,13 +98,18 @@ class FocusedPlayback:
         rms = median(levels)
         seconds = count / (self.rate * self.channels)
         quiet_threshold = max(threshold * 0.25, (self.baseline or 0) * 0.3)
+        previous_display_quiet = self.display_quiet_for
         if rms < quiet_threshold:
             self.display_quiet_for += seconds
+            self.resume_gap_seconds = max(
+                self.resume_gap_seconds, self.display_quiet_for
+            )
             self.display_active_for = 0.0
         else:
             self.display_quiet_for = 0.0
             self.display_active_for += seconds
         action = self.activity.observe(rms, threshold, seconds)
+        previous_source_state = self.source_state
         if self.activity.active and self.display_active_for >= self.activity.START_SECONDS:
             self.source_state = "music"
             self.reported_runout = False
@@ -117,16 +122,20 @@ class FocusedPlayback:
         else:
             if self.quiet_for > 0:
                 self.resume_gap_seconds = max(
-                    self.resume_gap_seconds, self.quiet_for
+                    self.resume_gap_seconds,
+                    self.quiet_for,
                 )
             self.quiet_for = 0.0
         self.clicks.feed(pcm)
 
         reconciled = False
+        display_resumed = (
+            previous_source_state == "quiet" and self.source_state == "music"
+        )
         if (
-            action == "resume"
+            (action == "resume" or display_resumed)
             and self.projection is not None
-            and self.resume_gap_seconds >= 10
+            and self.resume_gap_seconds >= 5
         ):
             projected, reason = self.projection.advance(
                 *selection, generation, now, force_boundary=True
@@ -137,7 +146,7 @@ class FocusedPlayback:
             elif reason:
                 events.append(("projection_stopped", reason))
             self.resume_gap_seconds = 0.0
-        elif action == "resume":
+        elif action == "resume" or display_resumed:
             self.resume_gap_seconds = 0.0
 
         if action == "start" or (

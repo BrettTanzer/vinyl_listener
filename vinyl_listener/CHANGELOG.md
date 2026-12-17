@@ -1,8 +1,13 @@
 # Changelog
 
+## [1.7.22] - 2026-12-16
+### Changed
+- Treat a sustained source/display gap as a provisional track boundary when a Catalog projection is at least 80% elapsed and within 45 seconds of its expected end; Shazam confirms or corrects afterward.
+
 ## [1.7.21] - 2026-12-16
 ### Fixed
 - Preserve the completed quiet-gap duration through the two-second music resume hold so sustained gaps can actually reconcile projection.
+- Tighten sustained-gap reconciliation to at least 80% elapsed and within 45 seconds of the expected Catalog track end.
 
 ## [1.7.20] - 2026-12-16
 ### Fixed
