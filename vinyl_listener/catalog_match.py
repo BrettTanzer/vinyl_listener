@@ -7,7 +7,9 @@ import unicodedata
 def _normalized(value):
     if not isinstance(value, str):
         return ""
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+    value = unicodedata.normalize("NFKC", value).casefold()
+    value = value.replace("\u2018", "'").replace("\u2019", "'")
+    return " ".join(value.split())
 
 
 def _primary_names(credits):
@@ -41,7 +43,9 @@ def _artist_keys(value):
     keys = {normalized_value}
     if normalized_value.startswith("the "):
         keys.add(normalized_value[4:].strip())
-    return keys
+    keys.update(value.replace(" & ", " and ") for value in tuple(keys))
+    keys.update(re.sub(r"[\W_]+", " ", value).strip() for value in tuple(keys))
+    return {value for value in keys if value}
 
 
 def _title_keys(value):
@@ -50,7 +54,9 @@ def _title_keys(value):
     qualified = re.fullmatch(r"(?P<base>.+?)\s+\([^)]+\)", normalized_value)
     if qualified:
         keys.add(qualified.group("base").strip())
-    return keys
+    keys.update(value.replace(" & ", " and ") for value in tuple(keys))
+    keys.update(re.sub(r"[\W_]+", " ", value).strip() for value in tuple(keys))
+    return {value for value in keys if value}
 
 
 def _normalized_isrc(value):

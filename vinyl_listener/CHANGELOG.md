@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.17] - 2026-12-16
+### Changed
+- Expand recognition normalization with Unicode/apostrophe, article, ampersand, punctuation, Catalog alias, and trailing-parenthetical variants; score the strongest Copy while preserving equal-result ambiguity.
+
 ## [1.7.16] - 2026-12-16
 ### Fixed
 - Resolve common provider artist articles and trailing parenthetical mix/version qualifiers while retaining ambiguity between distinct catalog track versions.
