@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.24] - 2026-12-16
+### Fixed
+- Suspend Catalog timing advancement during a quiet gap so the physical-boundary resume advances exactly one track instead of advancing once by estimated timing and again on gap completion.
+
 ## [1.7.23] - 2026-12-16
 ### Changed
 - Advance an active Catalog projection after any completed five-second source/display gap, without requiring an unreliable provider offset to satisfy an 80% or expected-end window; Shazam recognition continues to confirm or correct the result.

@@ -66,6 +66,9 @@ class Projection:
     def near_track_end(self, now):
         return not self._stopped and abs(now - self._next_at) <= 15
 
+    def has_next_track(self):
+        return self._index + 1 < len(self._tracks)
+
     def timing_at(self, now):
         track = self._tracks[self._index]
         duration_status, duration, source = _duration_hint(track)

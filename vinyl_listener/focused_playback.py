@@ -168,7 +168,13 @@ class FocusedPlayback:
                 self.source_state = "listening"
             events.append(("reset", "extended quiet; needle position is unknown"))
 
-        if self.projection is not None:
+        if (
+            self.projection is not None
+            and (
+                self.display_quiet_for == 0
+                or not self.projection.has_next_track()
+            )
+        ):
             projected, reason = self.projection.advance(*selection, generation, now)
             if projected:
                 events.append(("projected", projected))

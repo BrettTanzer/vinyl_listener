@@ -113,6 +113,18 @@ class FocusedPlaybackTests(unittest.TestCase):
         self.assertEqual(projected[0][1].title, "Chapel of Love")
         self.assertFalse(any(event[0] == "recognize" for event in events))
 
+    def test_projection_does_not_advance_again_during_physical_gap(self):
+        self.start()
+        self.tracker.complete(1, 1, self.selection, recognition(), 2, 14, 15)
+
+        events = self.observe(pcm(0, 6), 171)
+        self.assertFalse(any(event[0] == "projected" for event in events))
+
+        events = self.observe(pcm(500, 2), 173)
+        projected = [event for event in events if event[0] == "projected"]
+        self.assertEqual(len(projected), 1)
+        self.assertEqual(projected[0][1].title, "Chapel of Love")
+
     def test_short_gap_does_not_reconcile_and_forgets_gap_after_resume(self):
         self.start()
         self.tracker.complete(1, 1, self.selection, recognition(), 2, 14, 15)
