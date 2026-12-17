@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.21] - 2026-12-16
+### Fixed
+- Preserve the completed quiet-gap duration through the two-second music resume hold so sustained gaps can actually reconcile projection.
+
 ## [1.7.20] - 2026-12-16
 ### Fixed
 - Reconcile an active projection at a sustained 10+ second source gap after at least 65% of the current track, avoiding long waits from unreliable provider offsets.

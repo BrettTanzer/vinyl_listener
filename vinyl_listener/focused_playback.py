@@ -23,6 +23,7 @@ class FocusedPlayback:
         self.generation = None
         self.baseline = None
         self.quiet_for = 0.0
+        self.resume_gap_seconds = 0.0
         self.last_click_check = 0.0
         self.click_hits = 0
         self.reported_runout = False
@@ -39,6 +40,7 @@ class FocusedPlayback:
         self.generation = None
         self.baseline = None
         self.quiet_for = 0.0
+        self.resume_gap_seconds = 0.0
         self.last_click_check = 0.0
         self.click_hits = 0
         self.reported_runout = False
@@ -110,10 +112,13 @@ class FocusedPlayback:
             self.source_state = "quiet"
         if self.activity.active and self.baseline and rms >= self.baseline * 0.5:
             self.baseline = self.baseline * 0.95 + rms * 0.05
-        previous_quiet_for = self.quiet_for
         if self.baseline and rms < self.baseline * 0.3:
             self.quiet_for += seconds
         else:
+            if self.quiet_for > 0:
+                self.resume_gap_seconds = max(
+                    self.resume_gap_seconds, self.quiet_for
+                )
             self.quiet_for = 0.0
         self.clicks.feed(pcm)
 
@@ -121,7 +126,7 @@ class FocusedPlayback:
         if (
             action == "resume"
             and self.projection is not None
-            and previous_quiet_for >= 10
+            and self.resume_gap_seconds >= 10
         ):
             projected, reason = self.projection.advance(
                 *selection, generation, now, force_boundary=True
@@ -131,6 +136,9 @@ class FocusedPlayback:
                 reconciled = True
             elif reason:
                 events.append(("projection_stopped", reason))
+            self.resume_gap_seconds = 0.0
+        elif action == "resume":
+            self.resume_gap_seconds = 0.0
 
         if action == "start" or (
             action == "resume"
