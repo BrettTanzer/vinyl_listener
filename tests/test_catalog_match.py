@@ -40,6 +40,24 @@ class Monitor:
 
 
 class CatalogMatchTests(unittest.TestCase):
+    def test_article_and_mix_qualifier_resolve_album_but_keep_tracks_ambiguous(self):
+        selected = record()
+        selected["album"]["artists"][0]["credited_name"] = "Sugarhill Gang"
+        selected["album"]["artists"][0]["artist"]["canonical_name"] = "Sugarhill Gang"
+        selected["discs"][0]["sides"][0]["tracks"] = [
+            track("long", "Rapper's Delight (Long Version)", 1),
+            track("short", "Rapper's Delight (Short Version)", 2),
+        ]
+
+        self.assertEqual(
+            match_catalog_track(
+                selected,
+                "Rapper's Delight (4SM Mix)",
+                "The Sugarhill Gang",
+            ),
+            ("ambiguous", None),
+        )
+
     def test_recognition_snapshot_records_time_and_possible_catalog_match(self):
         selected = record()
         selected["copy"] = {"vinyl_id": "VINYL-0001"}

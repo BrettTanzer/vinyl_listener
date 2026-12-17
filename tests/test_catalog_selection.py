@@ -138,6 +138,23 @@ class CatalogSelectionTests(unittest.TestCase):
             },
         )
 
+    def test_probable_resolution_is_adopted_as_selected_record(self):
+        record = {"copy": {"vinyl_id": "VINYL-0003"}, "discs": []}
+        self.server.match_body = json.dumps(
+            {
+                "status": "probable",
+                "record": record,
+                "matching_vinyl_ids": ["VINYL-0003"],
+            }
+        ).encode()
+        with patch.object(catalog_selection, "MATCH_URL", self.url):
+            self.assertEqual(
+                self.monitor.resolve("Billy Joel", "Travellin' Prayer"),
+                record,
+            )
+        self.assertEqual(self.monitor.snapshot(), ("selected", record))
+        self.assertIn("(Probable)", self.logs[-1])
+
     def test_unresolved_recognition_disables_stale_manual_selection(self):
         manual = {"copy": {"vinyl_id": "VINYL-0002"}, "discs": []}
         self.server.body = json.dumps({"record": manual}).encode()

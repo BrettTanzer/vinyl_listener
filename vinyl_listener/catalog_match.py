@@ -36,6 +36,23 @@ def _title_with_provider_ordinal(value):
     return match.group("title"), int(match.group("ordinal"))
 
 
+def _artist_keys(value):
+    normalized_value = _normalized(value)
+    keys = {normalized_value}
+    if normalized_value.startswith("the "):
+        keys.add(normalized_value[4:].strip())
+    return keys
+
+
+def _title_keys(value):
+    normalized_value = _normalized(value)
+    keys = {normalized_value}
+    qualified = re.fullmatch(r"(?P<base>.+?)\s+\([^)]+\)", normalized_value)
+    if qualified:
+        keys.add(qualified.group("base").strip())
+    return keys
+
+
 def _normalized_isrc(value):
     if not isinstance(value, str):
         return ""
@@ -45,8 +62,11 @@ def _normalized_isrc(value):
 def match_catalog_track(record, title, artist, isrc=None):
     """Return a possible unique text match, ambiguity, or an unresolved result."""
     title, provider_ordinal = _title_with_provider_ordinal(title)
-    artist = _normalized(artist)
-    if not title or not artist or title in ("unknown", "unknown track") or artist in ("unknown", "unknown artist"):
+    title_matches = _title_keys(title)
+    artist_matches = _artist_keys(artist)
+    if not title or not artist_matches or title in ("unknown", "unknown track") or any(
+        value in ("unknown", "unknown artist") for value in artist_matches
+    ):
         return "unresolved", None
     if not isinstance(record, dict) or not isinstance(record.get("album"), dict):
         return "invalid", None
@@ -97,7 +117,7 @@ def match_catalog_track(record, title, artist, isrc=None):
                     ):
                         return "invalid", None
                     isrc_matches.append((track_id, disc_number, label, position, track))
-                if _normalized(track["title"]) != title:
+                if not _title_keys(track["title"]).intersection(title_matches):
                     continue
                 credits = track["artists"]
                 if any(not isinstance(credit, dict) for credit in credits):
@@ -106,7 +126,7 @@ def match_catalog_track(record, title, artist, isrc=None):
                 names = _primary_names(credits) if has_primary else album_names
                 if names is None:
                     uncertain = True
-                elif artist in names:
+                elif artist_matches.intersection(names):
                     track_id = track.get("track_id")
                     disc_number = disc.get("disc_number")
                     label = side.get("side_label")

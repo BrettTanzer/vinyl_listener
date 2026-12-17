@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.16] - 2026-12-16
+### Fixed
+- Resolve common provider artist articles and trailing parenthetical mix/version qualifiers while retaining ambiguity between distinct catalog track versions.
+
 ## [1.7.15] - 2026-12-16
 ### Fixed
 - Retain the last known Catalog selection while temporary selection or recognition-resolution requests time out.
