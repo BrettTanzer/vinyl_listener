@@ -101,6 +101,19 @@ class ProjectedPlaybackTests(unittest.TestCase):
         self.assertIsNone(reason)
         self.assertEqual(event.title, "Chapel of Love")
 
+    def test_completed_physical_boundary_advances_without_timing_gate(self):
+        selected = record()
+        state, reason = projection(selected)
+        self.assertIsNone(reason)
+
+        event, reason = state.advance(
+            "selected", selected, 4, 1060, force_boundary=True
+        )
+
+        self.assertIsNone(reason)
+        self.assertEqual(event.title, "Chapel of Love")
+        self.assertEqual(event.starts_at, 1060)
+
     def test_provider_session_ordinal_anchors_a_probable_duplicate(self):
         selected = record()
         selected["discs"][0]["sides"][0]["tracks"].append({

@@ -1,5 +1,5 @@
 name: "Moxy Stream Monitor"
-version: "1.7.22"
+version: "1.7.23"
 slug: "vinyl_listener"
 description: "Captures audio and publishes Shazam/ACRCloud metadata to MQTT."
 arch:

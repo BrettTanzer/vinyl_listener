@@ -91,19 +91,8 @@ class Projection:
         if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
             raise ValueError("projection time must be finite")
         if force_boundary:
-            timing = self.timing_at(now)
-            if timing is None:
-                return None, "audio boundary cannot reconcile missing timing"
-            elapsed_fraction = timing["track_position_ms"] / timing["track_duration_ms"]
-            seconds_from_expected_end = (
-                timing["track_duration_ms"] - timing["track_position_ms"]
-            ) / 1000
-            if (
-                elapsed_fraction < 0.8
-                or seconds_from_expected_end > 45
-                or self._index + 1 >= len(self._tracks)
-            ):
-                return None, "audio boundary is outside the expected transition window"
+            if self._index + 1 >= len(self._tracks):
+                return None, "audio boundary is on the final Catalog track"
             self._next_at = now
 
         projected = None

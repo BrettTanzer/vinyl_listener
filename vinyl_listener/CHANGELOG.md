@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.23] - 2026-12-16
+### Changed
+- Advance an active Catalog projection after any completed five-second source/display gap, without requiring an unreliable provider offset to satisfy an 80% or expected-end window; Shazam recognition continues to confirm or correct the result.
+
 ## [1.7.22] - 2026-12-16
 ### Changed
 - Treat a sustained source/display gap as a provisional track boundary when a Catalog projection is at least 80% elapsed and within 45 seconds of its expected end; Shazam confirms or corrects afterward.
