@@ -27,6 +27,52 @@ def _primary_names(credits):
     return names or None
 
 
+def _primary_display_name(credits):
+    if not isinstance(credits, list):
+        return None
+    primary = [
+        credit
+        for credit in credits
+        if isinstance(credit, dict) and _normalized(credit.get("role")) == "primary"
+    ]
+    if len(primary) != 1:
+        return None
+    credit = primary[0]
+    artist = credit.get("artist")
+    if not isinstance(artist, dict):
+        return None
+    credited = credit.get("credited_name")
+    canonical = artist.get("canonical_name")
+    return credited if isinstance(credited, str) and credited.strip() else canonical
+
+
+def _catalog_display_title(record, recognized_title):
+    if not isinstance(record, dict):
+        return None
+    provider_base = re.sub(
+        r"\s+\([^)]+\)\s*$", "", recognized_title.strip()
+    )
+    provider_keys = _title_keys(provider_base)
+    matches = []
+    for disc in record.get("discs", []):
+        if not isinstance(disc, dict):
+            continue
+        for side in disc.get("sides", []):
+            if not isinstance(side, dict):
+                continue
+            for track in side.get("tracks", []):
+                if not isinstance(track, dict):
+                    continue
+                title = track.get("title")
+                if isinstance(title, str) and _title_keys(title).intersection(provider_keys):
+                    base = re.sub(r"\s+\([^)]+\)\s*$", "", title.strip())
+                    matches.append(base)
+    bases = {_normalized(value) for value in matches if value}
+    if len(bases) != 1:
+        return None
+    return next(base for base in matches if _normalized(base) == next(iter(bases)))
+
+
 def _title_with_provider_ordinal(value):
     title = _normalized(value)
     match = re.fullmatch(
@@ -183,13 +229,16 @@ def recognition_payload(result, artwork, recognized_at, monitor):
     status, record = monitor.snapshot()
     payload["catalog_status"] = status
     if status == "selected":
-        outcome, _ = match_catalog_track(
+        outcome, match = match_catalog_track(
             record, result["title"], result["artist"], result.get("isrc")
         )
         payload["catalog_match"] = outcome
         album = record.get("album") if isinstance(record, dict) else None
         if isinstance(album, dict):
             payload["album"] = album.get("title")
+            catalog_artist = _primary_display_name(album.get("artists"))
+            if isinstance(catalog_artist, str) and catalog_artist.strip():
+                payload["artist"] = catalog_artist
             images = album.get("images")
             if isinstance(images, list):
                 for image in images:
@@ -200,6 +249,16 @@ def recognition_payload(result, artwork, recognized_at, monitor):
                     ):
                         payload["album_art"] = image["external_url"]
                         break
+            if match is not None and isinstance(match[4], dict):
+                catalog_title = match[4].get("title")
+                if isinstance(catalog_title, str) and catalog_title.strip():
+                    payload["title"] = re.sub(
+                        r"\s+\([^)]+\)\s*$", "", catalog_title.strip()
+                    )
+            elif outcome == "ambiguous":
+                catalog_title = _catalog_display_title(record, result["title"])
+                if catalog_title:
+                    payload["title"] = catalog_title
         if isinstance(record, dict) and isinstance(record.get("copy"), dict):
             payload["catalog_copy_id"] = record["copy"].get("vinyl_id")
     return payload

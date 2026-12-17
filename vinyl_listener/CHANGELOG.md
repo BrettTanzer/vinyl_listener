@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.18] - 2026-12-16
+### Fixed
+- After a Catalog Copy match, display Catalog artist/title identity instead of provider-specific suffixes while preserving internal recognition ambiguity.
+
 ## [1.7.17] - 2026-12-16
 ### Changed
 - Expand recognition normalization with Unicode/apostrophe, article, ampersand, punctuation, Catalog alias, and trailing-parenthetical variants; score the strongest Copy while preserving equal-result ambiguity.

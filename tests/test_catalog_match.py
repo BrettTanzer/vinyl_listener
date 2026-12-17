@@ -57,6 +57,18 @@ class CatalogMatchTests(unittest.TestCase):
             ),
             ("ambiguous", None),
         )
+        payload = recognition_payload(
+            {
+                "title": "Rapper's Delight (4SM Mix)",
+                "artist": "The Sugarhill Gang",
+            },
+            "provider-cover",
+            "time",
+            Monitor("selected", selected),
+        )
+        self.assertEqual(payload["title"], "Rapper's Delight")
+        self.assertEqual(payload["artist"], "Sugarhill Gang")
+        self.assertEqual(payload["catalog_match"], "ambiguous")
 
     def test_recognition_snapshot_records_time_and_possible_catalog_match(self):
         selected = record()
