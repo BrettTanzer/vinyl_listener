@@ -78,7 +78,7 @@ class Projection:
             "track_duration_source": source,
         }
 
-    def advance(self, status, record, generation, now):
+    def advance(self, status, record, generation, now, force_boundary=False):
         """Return a newly projected track and/or an explicit stop reason."""
         if self._stopped:
             return None, None
@@ -90,6 +90,17 @@ class Projection:
             return None, "audio stream changed"
         if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
             raise ValueError("projection time must be finite")
+        if force_boundary:
+            timing = self.timing_at(now)
+            if timing is None:
+                return None, "audio boundary cannot reconcile missing timing"
+            elapsed_fraction = timing["track_position_ms"] / timing["track_duration_ms"]
+            if (
+                elapsed_fraction < 0.65
+                or self._index + 1 >= len(self._tracks)
+            ):
+                return None, "audio boundary is too early or at side end"
+            self._next_at = now
 
         projected = None
         while now >= self._next_at:

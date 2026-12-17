@@ -108,8 +108,33 @@ class FocusedPlayback:
             self.reported_runout = False
         elif self.source_state == "music" and self.display_quiet_for >= self.DISPLAY_QUIET_SECONDS:
             self.source_state = "quiet"
+        if self.activity.active and self.baseline and rms >= self.baseline * 0.5:
+            self.baseline = self.baseline * 0.95 + rms * 0.05
+        previous_quiet_for = self.quiet_for
+        if self.baseline and rms < self.baseline * 0.3:
+            self.quiet_for += seconds
+        else:
+            self.quiet_for = 0.0
+        self.clicks.feed(pcm)
+
+        reconciled = False
+        if (
+            action == "resume"
+            and self.projection is not None
+            and previous_quiet_for >= 10
+        ):
+            projected, reason = self.projection.advance(
+                *selection, generation, now, force_boundary=True
+            )
+            if projected is not None:
+                events.append(("projected", projected))
+                reconciled = True
+            elif reason:
+                events.append(("projection_stopped", reason))
+
         if action == "start" or (
             action == "resume"
+            and not reconciled
             and (self.projection is None or not self.projection.near_track_end(now))
         ):
             self.epoch += 1
@@ -125,13 +150,6 @@ class FocusedPlayback:
             if self.source_state != "runout":
                 self.source_state = "listening"
             events.append(("reset", "extended quiet; needle position is unknown"))
-        if self.activity.active and self.baseline and rms >= self.baseline * 0.5:
-            self.baseline = self.baseline * 0.95 + rms * 0.05
-        if self.baseline and rms < self.baseline * 0.3:
-            self.quiet_for += seconds
-        else:
-            self.quiet_for = 0.0
-        self.clicks.feed(pcm)
 
         if self.projection is not None:
             projected, reason = self.projection.advance(*selection, generation, now)

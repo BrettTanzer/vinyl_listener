@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.20] - 2026-12-16
+### Fixed
+- Reconcile an active projection at a sustained 10+ second source gap after at least 65% of the current track, avoiding long waits from unreliable provider offsets.
+
 ## [1.7.19] - 2026-12-16
 ### Added
 - Allow a conservative periodic-click runout candidate after an ambiguous or unavailable track projection, requiring three consecutive candidate checks instead of two.
