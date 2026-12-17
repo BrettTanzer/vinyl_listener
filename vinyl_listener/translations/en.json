@@ -72,6 +72,10 @@
       "name": "Focused Vinyl Playback",
       "description": "Monitor network audio during recognition and project track changes from the selected Catalog copy. Runout indications are candidates only."
     },
+    "focused_sample_seconds": {
+      "name": "Recognition Sample Length (Seconds)",
+      "description": "Length of each focused recognition capture. Use 12 seconds by default; 5–20 seconds is supported for tuning."
+    },
     "catalog_enabled": {
       "name": "Connect to Vinyl Catalog",
       "description": "Read the selected copy from the local Vinyl Catalog app."

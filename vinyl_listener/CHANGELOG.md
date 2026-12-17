@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.7.15] - 2026-12-16
+### Fixed
+- Retain the last known Catalog selection while temporary selection or recognition-resolution requests time out.
+- Label the configurable focused recognition sample length in Home Assistant.
+
 ## [1.7.14] - 2026-12-16
 ### Fixed
 - Restore 12-second focused recognition samples after an 8-second Side B sample failed to match a previously recognized track.

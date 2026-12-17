@@ -56,7 +56,7 @@ class CatalogSelectionTests(unittest.TestCase):
         self.logs = []
         self.monitor = CatalogSelectionMonitor(TEST_KEY, self.logs.append)
 
-    def test_selection_refresh_clears_stale_data_on_failure_and_recovers(self):
+    def test_selection_refresh_retains_stale_data_on_failure_and_recovers(self):
         record = {"copy": {"vinyl_id": "VINYL-0001"}, "discs": []}
         with patch.object(catalog_selection, "SELECTION_URL", self.url):
             self.monitor.refresh()
@@ -70,7 +70,7 @@ class CatalogSelectionTests(unittest.TestCase):
             self.server.status = 403
             self.monitor.refresh()
             self.monitor.refresh()
-            self.assertEqual(self.monitor.snapshot(), ("unavailable", None))
+            self.assertEqual(self.monitor.snapshot(), ("selected", record))
             self.assertEqual(self.logs.count("Catalog unavailable: HTTP 403."), 1)
             self.server.status = 200
             self.monitor.refresh()
@@ -147,6 +147,23 @@ class CatalogSelectionTests(unittest.TestCase):
             self.assertEqual(self.monitor.snapshot(), ("selected", manual))
             self.assertIsNone(self.monitor.resolve("Billy Joel", "Travellin' Prayer"))
             self.assertEqual(self.monitor.snapshot(), ("unresolved", None))
+
+    def test_resolution_failure_preserves_last_exact_record(self):
+        record = {"copy": {"vinyl_id": "VINYL-0003"}, "discs": []}
+        self.server.match_body = json.dumps(
+            {"status": "exact", "record": record, "matching_vinyl_ids": ["VINYL-0003"]}
+        ).encode()
+        with patch.object(catalog_selection, "MATCH_URL", self.url):
+            self.assertEqual(
+                self.monitor.resolve("Billy Joel", "Travellin' Prayer"),
+                record,
+            )
+            with patch.object(self.monitor._opener, "open", side_effect=URLError("timeout")):
+                self.assertEqual(
+                    self.monitor.resolve("Billy Joel", "Travellin' Prayer"),
+                    record,
+                )
+        self.assertEqual(self.monitor.snapshot(), ("selected", record))
 
 
 if __name__ == "__main__":

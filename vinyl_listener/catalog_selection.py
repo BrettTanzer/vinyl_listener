@@ -63,6 +63,7 @@ class CatalogSelectionMonitor:
             data=body,
             method="POST",
         )
+        response_valid = False
         try:
             with self._opener.open(request, timeout=REQUEST_TIMEOUT) as response:
                 response_body = response.read(MAX_RESPONSE_BYTES + 1)
@@ -79,6 +80,7 @@ class CatalogSelectionMonitor:
                 or not isinstance(record.get("discs"), list)
             ):
                 raise CatalogConnectionError("invalid exact response")
+            response_valid = True
             resolved = record if status == "exact" else None
             if status == "exact":
                 message = (
@@ -98,10 +100,14 @@ class CatalogSelectionMonitor:
             resolved, message = None, "Catalog resolution returned an invalid response."
 
         with self._lock:
-            self._has_recognition = True
-            self._recognized_record = resolved
+            if response_valid:
+                self._has_recognition = True
+                self._recognized_record = resolved
+            retained = deepcopy(self._recognized_record) if self._has_recognition else None
         self._log(message)
-        return resolved
+        if response_valid:
+            return resolved
+        return retained
 
     def refresh(self):
         request = Request(
@@ -143,6 +149,9 @@ class CatalogSelectionMonitor:
             message = "Catalog unavailable: invalid or oversized response."
 
         with self._lock:
+            if status == "unavailable" and self._record is not None:
+                record = self._record
+                status = "selected"
             changed = (status, message) != (self._status, self._message)
             self._status, self._record, self._message = status, record, message
         if changed:
