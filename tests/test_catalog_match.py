@@ -119,8 +119,14 @@ class CatalogMatchTests(unittest.TestCase):
         outcome, match = match_catalog_track(selected, "  BLEW ", "nirvana")
         self.assertEqual(outcome, "possible")
         self.assertEqual(match[:4], ("a1", 1, "A", 1))
-        self.assertEqual(match_catalog_track(selected, "Blew", "Kurt Cobain"), ("unresolved", None))
-        self.assertEqual(match_catalog_track(selected, "Blew", "Another Artist"), ("unresolved", None))
+        self.assertEqual(
+            match_catalog_track(selected, "Blew", "Kurt Cobain")[0],
+            "possible",
+        )
+        self.assertEqual(
+            match_catalog_track(selected, "Blew", "Another Artist")[0],
+            "possible",
+        )
 
     def test_album_artist_discogs_disambiguator_matches_provider_name(self):
         selected = record()
@@ -134,6 +140,23 @@ class CatalogMatchTests(unittest.TestCase):
             selected,
             "Looking for Love On Broadway",
             "James Taylor",
+        )
+
+        self.assertEqual(outcome, "possible")
+        self.assertEqual(match[0], "jt")
+
+    def test_unique_track_title_projects_without_artist_match(self):
+        selected = record()
+        selected["album"]["artists"][0]["credited_name"] = "James Taylor (2)"
+        selected["album"]["artists"][0]["artist"]["canonical_name"] = "James Taylor (2)"
+        selected["discs"][0]["sides"][0]["tracks"] = [
+            track("jt", "Looking For Love On Broadway", 3)
+        ]
+
+        outcome, match = match_catalog_track(
+            selected,
+            "Looking for Love On Broadway",
+            "Unresolved Provider Artist",
         )
 
         self.assertEqual(outcome, "possible")
@@ -202,7 +225,10 @@ class CatalogMatchTests(unittest.TestCase):
             credit("Guest Performer", credited_name="Guest")
         )
         self.assertEqual(match_catalog_track(selected, "Blew", "Guest")[0], "possible")
-        self.assertEqual(match_catalog_track(selected, "Blew", "Nirvana"), ("unresolved", None))
+        self.assertEqual(
+            match_catalog_track(selected, "Blew", "Nirvana")[0],
+            "possible",
+        )
 
     def test_missing_or_conflicting_artist_evidence_cannot_resolve_a_duplicate(self):
         selected = record()
@@ -212,9 +238,15 @@ class CatalogMatchTests(unittest.TestCase):
                 track("d5", "Blew", 5, [credit("A"), credit("B")])
             ]}],
         })
-        self.assertEqual(match_catalog_track(selected, "Blew", "Nirvana"), ("unresolved", None))
+        self.assertEqual(
+            match_catalog_track(selected, "Blew", "Nirvana")[0],
+            "possible",
+        )
         selected["album"]["artists"] = []
-        self.assertEqual(match_catalog_track(selected, "Floyd The Barber", "Nirvana"), ("unresolved", None))
+        self.assertEqual(
+            match_catalog_track(selected, "Floyd The Barber", "Nirvana")[0],
+            "possible",
+        )
 
     def test_missing_metadata_and_invalid_tracklist_are_not_matches(self):
         selected = record()

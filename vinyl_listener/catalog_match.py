@@ -133,9 +133,8 @@ def match_catalog_track(record, title, artist, isrc=None):
     album_names = _primary_names(album_credits)
     if album_names is not None:
         album_names = set().union(*(_artist_keys(name) for name in album_names))
-    matches = []
+    title_matches_found = []
     isrc_matches = []
-    uncertain = False
     recognized_isrc = _normalized_isrc(isrc)
     for disc in discs:
         if not isinstance(disc, dict) or not isinstance(disc.get("sides"), list):
@@ -183,40 +182,44 @@ def match_catalog_track(record, title, artist, isrc=None):
                 names = _primary_names(credits) if has_primary else album_names
                 if has_primary and names is not None:
                     names = set().union(*(_artist_keys(name) for name in names))
-                if names is None:
-                    uncertain = True
-                elif artist_matches.intersection(names):
-                    track_id = track.get("track_id")
-                    disc_number = disc.get("disc_number")
-                    label = side.get("side_label")
-                    position = track.get("position")
-                    if (
-                        not isinstance(track_id, str) or not track_id
-                        or not isinstance(disc_number, int) or isinstance(disc_number, bool) or disc_number < 1
-                        or not isinstance(label, str) or not label
-                        or not isinstance(position, int) or isinstance(position, bool) or position < 1
-                    ):
-                        return "invalid", None
-                    matches.append((track_id, disc_number, label, position, track))
+                track_id = track.get("track_id")
+                disc_number = disc.get("disc_number")
+                label = side.get("side_label")
+                position = track.get("position")
+                if (
+                    not isinstance(track_id, str) or not track_id
+                    or not isinstance(disc_number, int) or isinstance(disc_number, bool) or disc_number < 1
+                    or not isinstance(label, str) or not label
+                    or not isinstance(position, int) or isinstance(position, bool) or position < 1
+                ):
+                    return "invalid", None
+                title_matches_found.append(
+                    ((track_id, disc_number, label, position, track), names)
+                )
     if len(isrc_matches) == 1:
         return "possible", isrc_matches[0]
     if len(isrc_matches) > 1:
         return "ambiguous", None
-    if uncertain:
-        return "unresolved", None
-    if len(matches) > 1:
-        if provider_ordinal is None:
-            return "ambiguous", None
+    if len(title_matches_found) == 1:
+        return "possible", title_matches_found[0][0]
+    if len(title_matches_found) > 1:
         ordered_matches = sorted(
-            matches,
+            (match for match, _names in title_matches_found),
             key=lambda item: (item[1], item[2], item[3], item[0]),
         )
-        if provider_ordinal > len(ordered_matches):
+        artist_matches_found = [
+            match
+            for match, names in title_matches_found
+            if names is not None and artist_matches.intersection(names)
+        ]
+        if len(artist_matches_found) == 1:
+            return "possible", artist_matches_found[0]
+        if provider_ordinal is not None and provider_ordinal <= len(ordered_matches):
+            return "probable", ordered_matches[provider_ordinal - 1]
+        if provider_ordinal is not None:
             return "unresolved", None
-        return "probable", ordered_matches[provider_ordinal - 1]
-    if not matches:
-        return "unresolved", None
-    return "possible", matches[0]
+        return "ambiguous" if len(title_matches_found) > 1 else "unresolved", None
+    return "unresolved", None
 
 
 def recognition_payload(result, artwork, recognized_at, monitor):
