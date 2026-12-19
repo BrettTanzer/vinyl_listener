@@ -186,7 +186,10 @@ class FocusedPlayback:
             self.projection is not None and self.projection.near_side_end(now)
         )
         pattern_only_fallback = self.projection is None and self.activity.active
-        if (projection_near_end or pattern_only_fallback) and self.quiet_for >= 2:
+        runout_context = projection_near_end or (
+            pattern_only_fallback and self.quiet_for >= 2
+        )
+        if runout_context:
             if now - self.last_click_check >= 1:
                 self.last_click_check = now
                 self.click_hits = self.click_hits + 1 if self.clicks.candidate() else 0

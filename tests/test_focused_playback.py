@@ -214,6 +214,40 @@ class FocusedPlaybackTests(unittest.TestCase):
         self.assertEqual(self.tracker.source_state, "music")
         self.assertFalse(self.tracker.reported_runout)
 
+    def test_faint_periodic_clicks_can_confirm_runout_without_two_quiet_seconds(self):
+        self.selection[1]["discs"][0]["sides"][0]["tracks"] = [
+            {"track_id": "a1", "position": 1, "title": "Do You Want to Dance?",
+             "artists": [], "catalog_duration_ms": 30000},
+        ]
+        self.start()
+        self.tracker.complete(
+            1,
+            1,
+            self.selection,
+            {**recognition(), "shazam_offset_seconds": 20},
+            2,
+            3,
+            4,
+        )
+        events = []
+        for step in range(30, 170):
+            now = step / 10
+            samples = [100] * 100
+            if any(
+                now <= click < now + 0.1
+                for click in (3.3, 5.1, 6.9, 8.7, 10.5, 12.3, 14.1, 15.9)
+            ):
+                samples[:60] = [5000] * 60
+            events.extend(
+                self.observe(struct.pack("<100h", *samples), now)
+            )
+        self.assertLess(max(0, self.tracker.quiet_for), 2)
+        self.assertEqual(
+            sum(event[0] == "runout_candidate" for event in events),
+            1,
+        )
+        self.assertEqual(self.tracker.source_state, "runout")
+
     def test_periodic_clicks_are_a_candidate_without_ambiguous_projection(self):
         self.start()
         self.tracker.projection = None
