@@ -101,6 +101,22 @@ class ProjectedPlaybackTests(unittest.TestCase):
         self.assertIsNone(reason)
         self.assertEqual(event.title, "Chapel of Love")
 
+    def test_unusable_provider_offset_falls_back_to_catalog_duration(self):
+        selected = record()
+        result = {
+            **recognition(),
+            "shazam_offset_seconds": 10**20,
+        }
+
+        state, reason = create_projection(
+            "selected", selected, result, 1000, 1012, 1030, 4
+        )
+
+        self.assertIsNone(reason)
+        self.assertIsNotNone(state)
+        self.assertEqual(state.timing_at(1030)["track_duration_ms"], 176000)
+        self.assertFalse(state.runout_timing_trusted)
+
     def test_completed_physical_boundary_advances_without_timing_gate(self):
         selected = record()
         state, reason = projection(selected)

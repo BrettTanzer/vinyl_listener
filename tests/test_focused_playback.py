@@ -214,6 +214,27 @@ class FocusedPlaybackTests(unittest.TestCase):
         self.assertEqual(self.tracker.source_state, "music")
         self.assertFalse(self.tracker.reported_runout)
 
+    def test_fallback_projection_cannot_claim_runout(self):
+        self.start()
+        self.tracker.projection = type(
+            "UntrustedProjection",
+            (),
+            {
+                "runout_timing_trusted": False,
+                "near_side_end": lambda self, now: True,
+                "has_next_track": lambda self: False,
+                "advance": lambda self, *args, **kwargs: (None, None),
+            },
+        )()
+        self.tracker.quiet_for = 0.0
+        self.tracker.clicks.candidate = lambda: True
+        self.tracker.clicks.period_seconds = 1.8
+
+        events = self.observe(pcm(100), 20)
+
+        self.assertNotIn("runout_candidate", [kind for kind, _ in events])
+        self.assertNotEqual(self.tracker.source_state, "runout")
+
     def test_faint_periodic_clicks_can_confirm_runout_without_two_quiet_seconds(self):
         self.selection[1]["discs"][0]["sides"][0]["tracks"] = [
             {"track_id": "a1", "position": 1, "title": "Do You Want to Dance?",

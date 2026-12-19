@@ -47,12 +47,22 @@ def _artist(record, track):
 
 
 class Projection:
-    def __init__(self, record, generation, tracks, index, next_at):
+    def __init__(
+        self,
+        record,
+        generation,
+        tracks,
+        index,
+        next_at,
+        *,
+        runout_timing_trusted=True,
+    ):
         self._record = deepcopy(record)
         self._generation = generation
         self._tracks = deepcopy(tracks)
         self._index = index
         self._next_at = next_at
+        self.runout_timing_trusted = runout_timing_trusted
         self._stopped = False
         self._side_ended = False
 
@@ -133,6 +143,7 @@ def create_projection(status, record, result, sample_start, sample_end, now, gen
         isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
         for value in (sample_start, sample_end, now)
     ) and sample_start <= sample_end <= now
+    runout_timing_trusted = offset is not None
     if offset is None:
         result = {**result, "shazam_offset_seconds": 0.0}
         offset = 0.0
@@ -144,6 +155,15 @@ def create_projection(status, record, result, sample_start, sample_end, now, gen
     _, reason = create_window(
         status, record, result, sample_start, sample_end, now, generation
     )
+    if reason in (
+        "offset is outside the Catalog duration",
+        "recognition arrived after the timing window",
+    ):
+        runout_timing_trusted = False
+        result = {**result, "shazam_offset_seconds": 0.0}
+        _, reason = create_window(
+            status, record, result, sample_start, sample_end, now, generation
+        )
     if reason:
         return None, reason
     _, match = match_catalog_track(
@@ -178,4 +198,11 @@ def create_projection(status, record, result, sample_start, sample_end, now, gen
     next_at = sample_start + duration / 1000 - result["shazam_offset_seconds"]
     if now >= next_at:
         return None, "recognition arrived after the projected track end"
-    return Projection(record, generation, tracks, index, next_at), None
+    return Projection(
+        record,
+        generation,
+        tracks,
+        index,
+        next_at,
+        runout_timing_trusted=runout_timing_trusted,
+    ), None

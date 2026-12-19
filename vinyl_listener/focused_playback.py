@@ -183,7 +183,9 @@ class FocusedPlayback:
                 if reason != "projected side ended; runout is not confirmed":
                     self.projection = None
         projection_near_end = (
-            self.projection is not None and self.projection.near_side_end(now)
+            self.projection is not None
+            and self.projection.runout_timing_trusted
+            and self.projection.near_side_end(now)
         )
         pattern_only_fallback = self.projection is None and self.activity.active
         runout_context = projection_near_end or (
