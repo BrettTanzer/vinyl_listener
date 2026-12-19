@@ -87,6 +87,9 @@ def _title_with_provider_ordinal(value):
 def _artist_keys(value):
     normalized_value = _normalized(value)
     keys = {normalized_value}
+    unqualified = re.sub(r"\s+\([1-9][0-9]*\)$", "", normalized_value).strip()
+    if unqualified:
+        keys.add(unqualified)
     if normalized_value.startswith("the "):
         keys.add(normalized_value[4:].strip())
     keys.update(value.replace(" & ", " and ") for value in tuple(keys))
@@ -128,6 +131,8 @@ def match_catalog_track(record, title, artist, isrc=None):
         return "invalid", None
 
     album_names = _primary_names(album_credits)
+    if album_names is not None:
+        album_names = set().union(*(_artist_keys(name) for name in album_names))
     matches = []
     isrc_matches = []
     uncertain = False
@@ -176,6 +181,8 @@ def match_catalog_track(record, title, artist, isrc=None):
                     return "invalid", None
                 has_primary = any(_normalized(credit.get("role")) == "primary" for credit in credits)
                 names = _primary_names(credits) if has_primary else album_names
+                if has_primary and names is not None:
+                    names = set().union(*(_artist_keys(name) for name in names))
                 if names is None:
                     uncertain = True
                 elif artist_matches.intersection(names):

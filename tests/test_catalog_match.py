@@ -122,6 +122,23 @@ class CatalogMatchTests(unittest.TestCase):
         self.assertEqual(match_catalog_track(selected, "Blew", "Kurt Cobain"), ("unresolved", None))
         self.assertEqual(match_catalog_track(selected, "Blew", "Another Artist"), ("unresolved", None))
 
+    def test_album_artist_discogs_disambiguator_matches_provider_name(self):
+        selected = record()
+        selected["album"]["artists"][0]["credited_name"] = "James Taylor (2)"
+        selected["album"]["artists"][0]["artist"]["canonical_name"] = "James Taylor (2)"
+        selected["discs"][0]["sides"][0]["tracks"] = [
+            track("jt", "Looking For Love On Broadway", 3)
+        ]
+
+        outcome, match = match_catalog_track(
+            selected,
+            "Looking for Love On Broadway",
+            "James Taylor",
+        )
+
+        self.assertEqual(outcome, "possible")
+        self.assertEqual(match[0], "jt")
+
     def test_duplicate_track_titles_are_ambiguous_across_discs(self):
         selected = record()
         selected["discs"].append({
